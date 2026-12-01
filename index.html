@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-01.1">
+<meta name="ff-build" content="2026-12-01.2">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -4813,7 +4813,7 @@ var NFT_INCOME_RATE_PER_SEC = 0.00001;  // зеркалит NFT_INCOME_RATE_PER_
 // Тут храним уже В МОНЕТАХ/СУТКИ (в bot.py — в монетах/сек, для формулы с elapsed-секундами).
 var NFT_INCOME_RATE_OVERRIDES = {event_gta6: 136.66, lottery_nft: 3, jackpot: 173,
   traveler_1: 450, traveler_2: 1350, traveler_3: 3600, traveler_4: 9000,
-  premium_1: 15, premium_2: 50, premium_3: 150};
+  premium_1: 15, premium_2: 50, premium_3: 150, clanwin_1: 35};
 function nftRatePerDay(id, tier) {
   if (tier && NFT_INCOME_RATE_OVERRIDES[id+'_'+tier] !== undefined) return NFT_INCOME_RATE_OVERRIDES[id+'_'+tier];
   return NFT_INCOME_RATE_OVERRIDES[id] || (NFT_INCOME_RATE_PER_SEC * 86400);
