@@ -10274,6 +10274,81 @@ async def get_player_wallet_address(session, base, user_id, wl=None):
     return entries[0]['wallet']
 
 
+async def all_player_wallets_ever(session, base, user_id):
+    """Все кошельки, которыми игрок КОГДА-ЛИБО пользовался (привязанный через TonConnect +
+    каждый отдельный адрес из его выводов) — для find_nft_address_by_image: нужная NFT могла
+    осесть на СТАРОМ кошельке, если игрок с тех пор привязал/вывел на новый, а саму NFT не
+    переводил. get_player_wallet_address возвращает только ОДИН (самый свежий) — тут нужны все."""
+    pid = f"tg_{user_id}"
+    out = []
+    try:
+        async with session.get(f"{base}/linked_wallets/{pid}.json{FB_AUTH}") as r:
+            lw = await r.json()
+        if isinstance(lw, dict) and lw.get('wallet'):
+            out.append(lw['wallet'])
+    except Exception:
+        pass
+    try:
+        async with session.get(f"{base}/withdrawals_log.json{FB_AUTH}") as r:
+            wl = await r.json() or {}
+    except Exception:
+        wl = {}
+    me = str(user_id)
+    seen = set(out)
+    entries = [e for e in wl.values() if isinstance(e, dict) and str(e.get('user_id')) == me and e.get('wallet')]
+    entries.sort(key=lambda e: e.get('ts', 0), reverse=True)
+    for e in entries:
+        w = e['wallet']
+        if w not in seen:
+            seen.add(w)
+            out.append(w)
+    return out
+
+
+async def find_nft_address_by_image(session, base, user_id, bid, tier):
+    """Резервный поиск адреса уже начеканенной NFT игрока — для /nftindexbackfill, когда
+    идемпотентный повтор чеканки через Getgems падает с 'used for other nft meta or owner
+    address' (01.12: кошелёк игрока с момента ПЕРВОЙ чеканки успел смениться — новый вывод
+    или новая привязка TonConnect, а саму NFT он не переводил, — Getgems отказывает, потому
+    что requestId уже занят СТАРЫМ владельцем). Перебираем ВСЕ кошельки, которыми игрок
+    когда-либо пользовался (all_player_wallets_ever), и в каждом ищем совпадение по картинке
+    NFT (.../img/badges_nft/{bid}_{tier}.png) — она не меняется со временем, в отличие от
+    текста названия (у самых старых чеканок 14.11 было не билингвально, см. "Первая выплата"
+    без "/ First Payout")."""
+    if not GETGEMS_COLLECTION:
+        return None
+    import aiohttp
+    want_suffix = f"/{bid}_{tier}.png"
+    for wallet in await all_player_wallets_ever(session, base, user_id):
+        url = ("https://toncenter.com/api/v3/nft/items"
+               f"?owner_address={wallet}&collection_address={GETGEMS_COLLECTION}&limit=1000")
+        try:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=8)) as r:
+                if r.status != 200:
+                    continue
+                data = await r.json()
+            items = data.get('nft_items') if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                uri = (it.get('content') or {}).get('uri') if isinstance(it, dict) else None
+                if not uri:
+                    continue
+                try:
+                    async with session.get(uri, timeout=aiohttp.ClientTimeout(total=8)) as mr:
+                        if mr.status != 200:
+                            continue
+                        meta = await mr.json()
+                except Exception:
+                    continue
+                img = meta.get('image') if isinstance(meta, dict) else None
+                if img and img.endswith(want_suffix):
+                    return it.get('address')
+        except Exception as e:
+            print(f"[nftindexbackfill] find_nft_address_by_image {wallet}/{bid}_{tier}: {e}")
+    return None
+
+
 async def mint_nft_badge(session, request_id, owner_address, name, description, image_url, attributes):
     """Один запрос на чеканку через Getgems minting API (mainnet). requestId уникален и
     идемпотентен — повторный вызов с тем же requestId не создаёт второй NFT, поэтому
@@ -10745,8 +10820,17 @@ async def nftindexbackfill_command(message: types.Message):
                     if not addr:
                         remint_failed += 1
                         continue
-                    resp = await mint_nft_badge(session, req_id, addr, nm, desc, img, attrs)
-                    tier_addr = resp.get('address')
+                    try:
+                        resp = await mint_nft_badge(session, req_id, addr, nm, desc, img, attrs)
+                        tier_addr = resp.get('address')
+                    except Exception as e_mint:
+                        if 'used for other nft meta or owner address' in str(e_mint):
+                            # Кошелёк сменился с первой чеканки (новый вывод/новая привязка
+                            # TonConnect) — Getgems не отдаёт адрес при конфликте владельца,
+                            # ищем NFT по всем кошелькам игрока по картинке (find_nft_address_by_image).
+                            tier_addr = await find_nft_address_by_image(session, base, uid, bid, tier)
+                        else:
+                            raise
                     if not tier_addr:
                         remint_failed += 1
                         continue
