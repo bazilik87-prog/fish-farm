@@ -10586,15 +10586,31 @@ async def nftmint_command(message: types.Message):
             # 'in_queue' раньше, чем транзакция реально спишется с газового кошелька), без
             # неё разница в балансе получалась ~0 и запись в /finance тихо не срабатывала
             # (поймано вживую 17.11 — Саша заметил, что чеканка для мапитома не записалась).
+            # Пауза растёт с размером партии (09.12: партия 75 шт. не уложилась в фикс. 20 с,
+            # расход тихо потерялся) — и при сбое/нулевой разнице шлём алерт, а не молчим,
+            # чтобы было видно, что нужно добавить расход вручную через /addexpense.
             if minted and balance_before is not None:
-                await asyncio.sleep(20)
+                wait_s = min(90, 20 + len(minted) * 0.6)
+                await asyncio.sleep(wait_s)
                 balance_after = await _gas_balance_ton()
-                if balance_after is not None:
-                    spent_ton = balance_before - balance_after
-                    if spent_ton > 0:
-                        await log_finance('expense', 'getgems', spent_ton * TON_USD_RATE, ton=spent_ton,
-                                           note=f"чеканка NFT: {len(minted)} новых, {spent_ton:.4f} TON",
-                                           session=session)
+                spent_ton = (balance_before - balance_after) if balance_after is not None else None
+                if spent_ton is not None and spent_ton > 0:
+                    # По просьбе Саши (09.12) — без пересчёта в доллары по курсу TON_USD_RATE,
+                    # только сама сумма в TON (курс пляшет, доллары тут не нужны).
+                    await log_finance('expense', 'getgems', 0, ton=spent_ton,
+                                       note=f"чеканка NFT: {len(minted)} новых, {spent_ton:.4f} TON",
+                                       session=session)
+                elif ADMIN_ID:
+                    reason = "не удалось получить баланс после чеканки" if balance_after is None \
+                        else f"баланс не уменьшился (было {balance_before:.4f}, стало {balance_after:.4f} TON)"
+                    try:
+                        await bot.send_message(
+                            ADMIN_ID,
+                            f"⚠️ Чеканка {len(minted)} NFT прошла, но расход в /finance НЕ записан: {reason}. "
+                            f"Добавь вручную через /addexpense getgems <TON> (посмотри реальную разницу баланса в Getgems)."
+                        )
+                    except Exception:
+                        pass
 
             lines = [f"✅ Начеканено: {len(minted)}"]
             for uid, nm in minted:
@@ -11955,10 +11971,16 @@ async def finance_command(message: types.Message):
         lines_ = []
         for cat, amt in sorted(by_cat.items(), key=lambda x: -x[1]):
             label = FINANCE_CATEGORY_LABELS.get(cat, cat)
-            # Сумма в $ — по курсу TON_USD_RATE на момент записи (оценочно, курс пляшет).
-            # Сумма в TON — настоящая, без пересчёта, чтобы прикинуть по курсу на сегодня самому.
-            ton_suffix = f" ({ton_by_cat[cat]:,.4f} TON)" if ton_by_cat and cat in ton_by_cat else ""
-            lines_.append(f"  {label} — ${amt:,.2f}{ton_suffix}")
+            has_ton = bool(ton_by_cat and cat in ton_by_cat)
+            if has_ton and amt == 0:
+                # Только TON, без пересчёта в доллары (09.12, просьба Саши — getgems
+                # пишется без оценки по курсу TON_USD_RATE, он слишком пляшет).
+                lines_.append(f"  {label} — {ton_by_cat[cat]:,.4f} TON")
+            else:
+                # Сумма в $ — по курсу TON_USD_RATE на момент записи (оценочно, курс пляшет).
+                # Сумма в TON — настоящая, без пересчёта, чтобы прикинуть по курсу на сегодня самому.
+                ton_suffix = f" ({ton_by_cat[cat]:,.4f} TON)" if has_ton else ""
+                lines_.append(f"  {label} — ${amt:,.2f}{ton_suffix}")
         return lines_ or ["  (нет данных)"]
 
     lines = [f"💰 <b>Финансовый отчёт — {period_label}</b>", ""]
