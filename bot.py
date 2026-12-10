@@ -6244,9 +6244,11 @@ BADGE_DEFS = {
     'clanfight': {'thresholds': [10, 50, 250]},           # участий в клановых битвах
     'captain':   {'thresholds': [3, 5, 10]},              # уровень клана, достигнутый будучи капитаном
     'bigfish':   {'thresholds': [1, 2]},                  # 1=участие, 2=приз (топ-3)
-    'storm':     {'thresholds': [1000, 5000, 25000]},     # рыб продано в дождь/шторм (было: продаж-действий,
+    'storm':     {'thresholds': [1000, 5000, 25000]},     # рыб продано в шторм (было: продаж-действий,
     # 20.11 — продажа по 1 рыбке вместо одной пачки давала +1 за действие вне зависимости от
     # количества, игрок сообщил об эксплойте; теперь считается сама рыба, пороги подняты ×10)
+    # 10.12 — раньше засчитывался ещё и дождь (решение Саши: оставить только настоящий шторм,
+    # он заметно реже — вес погоды 10% против 25% у дождя), см. storm_weather_id == 'storm'
     'millionaire': {'thresholds': [1000000, 3000000, 7000000, 15000000, 30000000]},  # ПИКОВЫЙ баланс
     # монет НА РУКАХ (не "Заработано") — см. peakCoins в process_actions. 5 уровней (18.11).
     'wholesale': {'thresholds': [10000, 25000, 50000, 100000, 250000]},   # рыб продано ОПТОМ
@@ -6322,21 +6324,51 @@ async def award_badge(pid, badge_id, tier, now_ms):
         return None
 
 
+def _lap_key(i):
+    # Префикс, а не голое "1"/"2"/... — см. _nft_tier_key выше: объект с чисто числовыми
+    # строковыми ключами Firebase Realtime Database молча хранит как МАССИВ, а не как
+    # объект. update_badge_laps писал laps именно голыми числовыми ключами — из-за этого
+    # cur.get('laps') на следующем чтении переставал быть dict (становился списком),
+    # isinstance-проверка ниже тихо откатывала его к {} на КАЖДОМ вызове, старый круг
+    # читался как 0, и значок "новый" выскакивал заново на любое следующее действие —
+    # даже когда сам счётчик вообще не менялся (поймано вживую 10.12, @mapitom:
+    # "Штормовой торговец" на каждую продажу подряд при неизменных 1517 проданных).
+    return f"l{i}"
+
+
+def _read_laps_compat(cur):
+    """Читает laps из уже сохранённых данных в ОБОИХ форматах: новый dict с префиксом
+    (l1/l2/...) и старый, который Firebase мог отдать как список (из-за бага выше) или
+    как dict с голыми числовыми ключами (если поймали версию до фикса, но ещё не
+    успевшую превратиться в список). Список читаем по индексу = голому номеру уровня,
+    как клиент его писал раньше (индекс 0 — всегда пусто, уровни с 1)."""
+    raw = cur.get('laps')
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, list):
+        out = {}
+        for idx, v in enumerate(raw):
+            if idx and v:
+                out[str(idx)] = v
+        return out
+    return {}
+
+
 async def update_badge_laps(pid, badge_id, value, now_ms):
     """Для "накопительных" серий (13.11, по просьбе Саши) каждый уровень можно получить
     заново, когда счётчик проходит ещё один круг — ровно значение его порога (бронза
     каждые 125к рыб, серебро каждые 1М и т.д., независимо друг от друга). Хранит
     badges/{pid}/{badge_id} = {tier: лучший уровень когда-либо достигнутый (для списка/
-    иконки — не меняется), earnedAt, laps: {"1": N1, "2": N2, ...}} — N_i = сколько раз
-    пройден порог уровня i. Возвращает список новых событий [{id, tier, lap}] — одно
-    значение может перескочить сразу несколько уровней/кругов за один раз.
+    иконки — не меняется), earnedAt, laps: {"l1": N1, "l2": N2, ...}} — N_i = сколько раз
+    пройден порог уровня i (ключи с 10.12 — с префиксом "l", см. _lap_key). Возвращает
+    список новых событий [{id, tier, lap}] — одно значение может перескочить сразу
+    несколько уровней/кругов за один раз.
 
     ETag + retry (10.12) — раньше было простое "прочитал-проверил-записал" без блокировки,
     и два параллельных /actions с одного устройства (например, обычный debounce-flush и
     отдельный мгновенный flush поимки Осетрины, см. queueRareFishCatch) оба читали
-    laps ДО записи друг друга и оба решали, что круг пройден впервые — игрок видел один
-    и тот же значок "новый" дважды подряд (повод — @mapitom, 09.12, значок "Штормовой
-    торговец" на каждую продажу подряд без видимого прогресса)."""
+    laps ДО записи друг друга и оба решали, что круг пройден впервые. Это снижает шанс
+    гонки, но НЕ было корнем проблемы — см. _lap_key."""
     thresholds = BADGE_DEFS.get(badge_id, {}).get('thresholds') or []
     if not thresholds:
         return []
@@ -6358,7 +6390,7 @@ async def update_badge_laps(pid, badge_id, value, now_ms):
                     print(f"[badges] laps {pid} {badge_id}: чтение — {e}")
                     return []
                 cur = cur if isinstance(cur, dict) else {}
-                laps = cur.get('laps') if isinstance(cur.get('laps'), dict) else {}
+                laps = _read_laps_compat(cur)
                 new_laps = dict(laps)
                 best_tier = int(cur.get('tier') or 0)
                 changed = False
@@ -6366,9 +6398,10 @@ async def update_badge_laps(pid, badge_id, value, now_ms):
                     if not th or th <= 0:
                         continue
                     new_lap = int(value // th)
-                    old_lap = int(laps.get(str(i)) or 0)
+                    old_lap = int(laps.get(_lap_key(i), laps.get(str(i))) or 0)
                     if new_lap > old_lap:
-                        new_laps[str(i)] = new_lap
+                        new_laps.pop(str(i), None)  # чистим старый голый ключ, если был
+                        new_laps[_lap_key(i)] = new_lap
                         changed = True
                         events.append({'id': badge_id, 'tier': i, 'lap': new_lap})
                         if i > best_tier:
@@ -8514,7 +8547,7 @@ async def process_actions(request):
                 escrow_ops.append(('add', False, earned))
             if storm_weather_id is None:
                 storm_weather_id = await get_current_weather_id_cached()
-            if storm_weather_id in ('rain', 'storm'):
+            if storm_weather_id == 'storm':
                 badge_counter_deltas['stormSales'] = badge_counter_deltas.get('stormSales', 0) + fish_needed
 
         elif a_type == 'collect_delivery':
@@ -8550,7 +8583,7 @@ async def process_actions(request):
             total_earned += earned
             if storm_weather_id is None:
                 storm_weather_id = await get_current_weather_id_cached()
-            if storm_weather_id in ('rain', 'storm'):
+            if storm_weather_id == 'storm':
                 badge_counter_deltas['stormSales'] = badge_counter_deltas.get('stormSales', 0) + fish_needed
             # Значок "Оптовый торговец" (21.11) — считается рыба, проданная именно через опт
             # (bulk_sell), а не обычную продажу поштучно/пачками филе-сушёной.
@@ -10205,8 +10238,8 @@ NFT_BADGE_META = {
                   'Captain', 'FishFarm "Captain" badge — earned when the clan reaches a level under this captain.'),
     'bigfish':   ('Большая рыбалка', 'Значок FishFarm «Большая рыбалка» — участие или призовое место.',
                   'Big Fishing', 'FishFarm "Big Fishing" badge — for taking part or placing in the top 3.'),
-    'storm':     ('Штормовой торговец', 'Значок FishFarm «Штормовой торговец» — считается, сколько рыбы продано в дождь/шторм.',
-                  'Storm Trader', 'FishFarm "Storm Trader" badge — counts fish sold during rain or storm.'),
+    'storm':     ('Штормовой торговец', 'Значок FishFarm «Штормовой торговец» — считается, сколько рыбы продано в шторм.',
+                  'Storm Trader', 'FishFarm "Storm Trader" badge — counts fish sold during a storm.'),
     'millionaire': ('Миллионер', 'Значок FishFarm «Миллионер» — за пиковый баланс монет на руках (не за всё заработанное).',
                      'Millionaire', 'FishFarm "Millionaire" badge — for the highest coin balance ever held at once (not total earned).'),
     'wholesale': ('Оптовый торговец', 'Значок FishFarm «Оптовый торговец» — считается, сколько рыбы продано оптом.',
