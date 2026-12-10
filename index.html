@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-08.2">
+<meta name="ff-build" content="2026-12-10.3">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -2077,7 +2077,18 @@ function showNotif(msg, dead) {
   // одинаковой суммой, и они забивают всю историю, вытесняя более значимые события.
   // Тост на экране всё равно показывается — в историю просто не сохраняем.
   var isRareFishCatch = msg.indexOf('Поймал Осетрину') >= 0 || msg.indexOf('Caught a Sturgeon') >= 0;
-  var important = !isRareFishCatch && (msg.indexOf('💰') >= 0 || msg.indexOf('💀') >= 0 ||
+  // NFT-доход начисляется почти на каждый /actions (пока на кошельке есть NFT) — если
+  // писать каждое такое уведомление в историю, за несколько минут активной рыбалки оно
+  // вытесняет из 50 записей всё остальное (бонусы, значки и т.д.). Тост на экране всё
+  // равно показывается каждый раз, но в историю пишем только ОДИН раз за сессию игры —
+  // то, что накопилось, пока не играл (первый ответ /actions после входа), а дальше,
+  // во время активной рыбалки, молчим (10.12, повод — @mapitom: "засирается история
+  // уведомлений", тот же приём, что уже применён к Осетрине выше; Саша отдельно уточнил,
+  // что офлайн-накопление в истории видеть хочет, просто не на каждый тап).
+  var isNftIncome = msg.indexOf('NFT-доход') >= 0 || msg.indexOf('NFT income') >= 0;
+  var nftIncomeRepeat = isNftIncome && window._nftIncomeHistoryLogged;
+  if (isNftIncome && !window._nftIncomeHistoryLogged) window._nftIncomeHistoryLogged = true;
+  var important = !isRareFishCatch && !nftIncomeRepeat && (msg.indexOf('💰') >= 0 || msg.indexOf('💀') >= 0 ||
                   msg.indexOf('🪙') >= 0 || msg.indexOf('📦') >= 0 ||
                   msg.indexOf('🧂') >= 0 || msg.indexOf('🎁') >= 0 ||
                   msg.indexOf('🧑‍✈️') >= 0 || msg.indexOf('🚀') >= 0 || msg.indexOf('👥') >= 0 ||
@@ -7866,7 +7877,12 @@ function applyActionsResult(res, sentAt, batch) {
   if (typeof res.nftPerDay === 'number') state.nftPerDay = res.nftPerDay;
   if (res.nftEarned > 0) {
     // res.coins (уже присвоено в state.coins выше) включает nftEarned — тут только уведомление.
-    showNotif('🖼 '+t('NFT-доход: +🪙','NFT income: +🪙')+fmt(res.nftEarned));
+    // Тост (и запись в историю) — только ОДИН раз за сессию игры, то, что накопилось,
+    // пока не играл: при активной рыбалке доход сыпется почти на каждый тап, и всплывающее
+    // окно на каждый тап бессмысленно раздражает (10.12, Саша: "зачем ему вообще всплывать,
+    // пока я тапаю"). window._nftIncomeHistoryLogged — тот же флаг, что решает попадание в
+    // историю уведомлений, см. showNotif.
+    if (!window._nftIncomeHistoryLogged) showNotif('🖼 '+t('NFT-доход: +🪙','NFT income: +🪙')+fmt(res.nftEarned));
     if (settingsSubpage === 'walletnft') renderWalletNftScreen();
   }
   if (res.claimed && res.claimed.total > 0) {

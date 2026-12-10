@@ -6329,7 +6329,14 @@ async def update_badge_laps(pid, badge_id, value, now_ms):
     badges/{pid}/{badge_id} = {tier: лучший уровень когда-либо достигнутый (для списка/
     иконки — не меняется), earnedAt, laps: {"1": N1, "2": N2, ...}} — N_i = сколько раз
     пройден порог уровня i. Возвращает список новых событий [{id, tier, lap}] — одно
-    значение может перескочить сразу несколько уровней/кругов за один раз."""
+    значение может перескочить сразу несколько уровней/кругов за один раз.
+
+    ETag + retry (10.12) — раньше было простое "прочитал-проверил-записал" без блокировки,
+    и два параллельных /actions с одного устройства (например, обычный debounce-flush и
+    отдельный мгновенный flush поимки Осетрины, см. queueRareFishCatch) оба читали
+    laps ДО записи друг друга и оба решали, что круг пройден впервые — игрок видел один
+    и тот же значок "новый" дважды подряд (повод — @mapitom, 09.12, значок "Штормовой
+    торговец" на каждую продажу подряд без видимого прогресса)."""
     thresholds = BADGE_DEFS.get(badge_id, {}).get('thresholds') or []
     if not thresholds:
         return []
@@ -6338,30 +6345,49 @@ async def update_badge_laps(pid, badge_id, value, now_ms):
     events = []
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.get(url) as r:
-                cur = await r.json()
-            cur = cur if isinstance(cur, dict) else {}
-            laps = cur.get('laps') if isinstance(cur.get('laps'), dict) else {}
-            new_laps = dict(laps)
-            best_tier = int(cur.get('tier') or 0)
-            changed = False
-            for i, th in enumerate(thresholds, 1):
-                if not th or th <= 0:
-                    continue
-                new_lap = int(value // th)
-                old_lap = int(laps.get(str(i)) or 0)
-                if new_lap > old_lap:
-                    new_laps[str(i)] = new_lap
-                    changed = True
-                    events.append({'id': badge_id, 'tier': i, 'lap': new_lap})
-                    if i > best_tier:
-                        best_tier = i
-            if changed:
+            for attempt in range(3):
+                events = []
+                try:
+                    async with session.get(url, headers={"X-Firebase-ETag": "true"}) as r:
+                        if r.status != 200:
+                            print(f"[badges] laps {pid} {badge_id} GET {r.status}")
+                            return []
+                        etag = r.headers.get("ETag")
+                        cur = await r.json()
+                except Exception as e:
+                    print(f"[badges] laps {pid} {badge_id}: чтение — {e}")
+                    return []
+                cur = cur if isinstance(cur, dict) else {}
+                laps = cur.get('laps') if isinstance(cur.get('laps'), dict) else {}
+                new_laps = dict(laps)
+                best_tier = int(cur.get('tier') or 0)
+                changed = False
+                for i, th in enumerate(thresholds, 1):
+                    if not th or th <= 0:
+                        continue
+                    new_lap = int(value // th)
+                    old_lap = int(laps.get(str(i)) or 0)
+                    if new_lap > old_lap:
+                        new_laps[str(i)] = new_lap
+                        changed = True
+                        events.append({'id': badge_id, 'tier': i, 'lap': new_lap})
+                        if i > best_tier:
+                            best_tier = i
+                if not changed:
+                    return []
                 body = {'tier': best_tier, 'earnedAt': now_ms, 'laps': new_laps}
-                async with session.put(url, json=body) as r2:
-                    if r2.status not in (200, 204):
-                        print(f"[badges] laps {pid} {badge_id} PUT {r2.status}")
-                        return []
+                headers = {"If-Match": etag} if etag else {}
+                async with session.put(url, json=body, headers=headers) as r2:
+                    if r2.status in (200, 204):
+                        break
+                    if r2.status == 412:
+                        # Параллельный запрос успел записать первым — перечитываем свежие
+                        # laps и считаем заново: скорее всего, он уже учёл этот же круг.
+                        continue
+                    print(f"[badges] laps {pid} {badge_id} PUT {r2.status}")
+                    return []
+            else:
+                return []  # 3 попытки подряд упёрлись в 412 — не навязываем, тихо пропускаем
     except Exception as e:
         print(f"[badges] laps {pid} {badge_id}: {e}")
         return []
@@ -13834,10 +13860,17 @@ async def actionlog_command(message: types.Message):
                     src_label = f" [{src}:{_prize}]" if _prize is not None else f" [{src}]"
                 else:
                     src_label = ""
-                # Помечаем подозрительные случаи: этот запрос начал считать НЕ от того
-                # баланса, на котором закончился предыдущий обработанный запрос — явный
-                # признак гонки (второй запрос не увидел результат первого).
-                mismatch = " ⚠️ РАСХОЖДЕНИЕ" if (prev_after is not None and abs(before - prev_after) > 0.01) else ""
+                # Этот запрос начал считать НЕ от того баланса, на котором закончился
+                # предыдущий ПОКАЗАННЫЙ запрос — т.е. в это время обрабатывались два (и
+                # более) запроса от сервера ОДНОВРЕМЕННО. Само по себе это НЕ обязательно
+                # второе устройство/читер: один и тот же телефон может прислать две
+                # параллельные посылки, например обычный debounce-flush и отдельный
+                # мгновенный flush поимки Осетрины (она не ждёт общего debounce). Деньги
+                # при этом не теряются и не дублируются — списание/начисление идёт через
+                # ETag с retry, здесь просто виден порядок строк в логе, не совпадающий
+                # с порядком реальной записи в Firebase (10.12, уточнено после разбора
+                # @mapitom — ложная тревога по одному устройству).
+                mismatch = " ⚠️ ПАРАЛЛЕЛЬНЫЙ ЗАПРОС" if (prev_after is not None and abs(before - prev_after) > 0.01) else ""
                 details = entry.get('details')
                 details_str = f"\n   └ {', '.join(details)}" if details else ""
                 all_lines.append(f"{dt.strftime('%d.%m %H:%M:%S')} · было {before:,.0f} → стало {after:,.0f} ({n} действ.){src_label}{mismatch}{details_str}")
