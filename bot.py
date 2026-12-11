@@ -9339,11 +9339,28 @@ async def process_actions(request):
             except Exception:
                 premium_until = 0  # сбой чтения premium — не должен блокировать запись в лидерборд ниже
             await tournament_baseline_ensure(session, base, pid, te_before_request)
+            lb_coins, lb_caught, lb_total_earned = round(coins), caught, round(total_earned)
             try:
+                # Защита от отката назад (10.12) — у игроков с параллельными запросами
+                # (см. "⚠️ ПАРАЛЛЕЛЬНЫЙ ЗАПРОС" в /actionlog) эта запись ничем не защищена
+                # от гонки: два /actions могут посчитать СВОИ (оба честных) coins/caught/
+                # totalEarned и отправить PATCH почти одновременно — тот, что реально
+                # дошёл до Firebase ПОЗЖЕ по сети, перезаписывает более новое и большее
+                # значение более старым и меньшим. Для живого счёта клановых битв
+                # (_tournament_live_catches читает именно это поле) это выглядит как
+                # "пропавший улов" (повод — @mapitom, 11.12: поймал 1500, в битве 1448).
+                # saves/{pid} защищён ETag-ретраями и никогда не откатывается — здесь же
+                # просто не даём записать значение МЕНЬШЕ уже лежащего в leaderboard.
+                async with session.get(f"{base}/leaderboard/{pid}.json{FB_AUTH}") as lr:
+                    lb_cur = await lr.json() if lr.status == 200 else None
+                if isinstance(lb_cur, dict):
+                    lb_coins = max(lb_coins, float(lb_cur.get('coins', 0) or 0))
+                    lb_caught = max(lb_caught, float(lb_cur.get('caught', 0) or 0))
+                    lb_total_earned = max(lb_total_earned, float(lb_cur.get('totalEarned', 0) or 0))
                 await session.patch(f"{base}/leaderboard/{pid}.json{FB_AUTH}", json={
-                    "coins": round(coins),
-                    "caught": caught,
-                    "totalEarned": round(total_earned),
+                    "coins": round(lb_coins),
+                    "caught": lb_caught,
+                    "totalEarned": round(lb_total_earned),
                     "loc": cur_loc,
                     "ts": now_ms,
                     "userId": real_user_id,
