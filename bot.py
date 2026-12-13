@@ -9374,18 +9374,20 @@ async def process_actions(request):
             try:
                 # Защита от отката назад (10.12) — у игроков с параллельными запросами
                 # (см. "⚠️ ПАРАЛЛЕЛЬНЫЙ ЗАПРОС" в /actionlog) эта запись ничем не защищена
-                # от гонки: два /actions могут посчитать СВОИ (оба честных) coins/caught/
-                # totalEarned и отправить PATCH почти одновременно — тот, что реально
-                # дошёл до Firebase ПОЗЖЕ по сети, перезаписывает более новое и большее
-                # значение более старым и меньшим. Для живого счёта клановых битв
-                # (_tournament_live_catches читает именно это поле) это выглядит как
-                # "пропавший улов" (повод — @mapitom, 11.12: поймал 1500, в битве 1448).
-                # saves/{pid} защищён ETag-ретраями и никогда не откатывается — здесь же
-                # просто не даём записать значение МЕНЬШЕ уже лежащего в leaderboard.
+                # от гонки: два /actions могут посчитать СВОИ (оба честных) caught/totalEarned
+                # и отправить PATCH почти одновременно — тот, что реально дошёл до Firebase
+                # ПОЗЖЕ по сети, перезаписывает более новое и большее значение более старым
+                # и меньшим. Для живого счёта клановых битв (_tournament_live_catches читает
+                # именно это поле) это выглядит как "пропавший улов" (повод — @mapitom, 11.12:
+                # поймал 1500, в битве 1448). saves/{pid} защищён ETag-ретраями и никогда не
+                # откатывается — здесь же просто не даём записать caught/totalEarned МЕНЬШЕ
+                # уже лежащего в leaderboard. coins сюда НЕ включаем — в отличие от caught/
+                # totalEarned, монеты на руках законно уменьшаются (траты), max() держал бы
+                # старый пик вечно (баг найден 13.12 — @mapitom видел в игре 301k, а /players
+                # показывал исторические 587k).
                 async with session.get(f"{base}/leaderboard/{pid}.json{FB_AUTH}") as lr:
                     lb_cur = await lr.json() if lr.status == 200 else None
                 if isinstance(lb_cur, dict):
-                    lb_coins = max(lb_coins, float(lb_cur.get('coins', 0) or 0))
                     lb_caught = max(lb_caught, float(lb_cur.get('caught', 0) or 0))
                     lb_total_earned = max(lb_total_earned, float(lb_cur.get('totalEarned', 0) or 0))
                 await session.patch(f"{base}/leaderboard/{pid}.json{FB_AUTH}", json={
