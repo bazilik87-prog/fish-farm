@@ -15129,7 +15129,9 @@ async def players_command(message: types.Message):
             total_earned = p.get('totalEarned', 0)
             nft_count = int(p.get('nftCount') or 0)
             nft_part = f" | nft:{nft_count}" if nft_count else ""
-            lines.append(f"{i}. {loc} {identity} | total_earned:{total_earned:,} | coins:{coins:,} | caught:{caught}{nft_part} | last:{last_seen}")
+            premium_until = p.get('premiumUntil') or 0
+            prem_part = " | premium" if premium_until and premium_until > time_module.time() * 1000 else ""
+            lines.append(f"{i}. {loc} {identity} | total_earned:{total_earned:,} | coins:{coins:,} | caught:{caught}{nft_part}{prem_part} | last:{last_seen}")
         now = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
         header = f"FishFarm — Список игроков\nДата: {now}\nВсего: {len(players)}\n{'='*40}\n\n"
         content = header + "\n".join(lines)
