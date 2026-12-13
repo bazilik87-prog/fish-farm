@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-11.1">
+<meta name="ff-build" content="2026-12-13.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -2518,7 +2518,9 @@ var NAMED_BADGE_DEFS = {
   lottery_nft: {icon:'🎫', nameRu:'Счастливый билет', nameEn:'Lucky Ticket',
               descRu:'Редкая NFT, выпавшая призом в лотерее — отдельная за каждый выигрыш.', descEn:'A rare NFT won as a lottery prize — a separate one each win.'},
   event_gta6: {icon:'🎮', nameRu:'1000 рыб за день GTA 6', nameEn:'1000 Fish on GTA 6 Day',
-              descRu:'Разовая NFT за 1000 рыб, пойманных 19.11.2026 — в честь выхода GTA 6.', descEn:'A one-time NFT for catching 1000 fish on 19.11.2026 — celebrating the GTA 6 launch.'}
+              descRu:'Разовая NFT за 1000 рыб, пойманных 19.11.2026 — в честь выхода GTA 6.', descEn:'A one-time NFT for catching 1000 fish on 19.11.2026 — celebrating the GTA 6 launch.'},
+  event_halfyear: {icon:'🎂', nameRu:'3000 рыб за Полгода FishFarm', nameEn:'3000 Fish on FishFarm Half-Year',
+              descRu:'Разовая юбилейная NFT за 3000 рыб, пойманных 16.12.2026 — в честь полугода игры.', descEn:'A one-time anniversary NFT for catching 3000 fish on 16.12.2026 — celebrating half a year of the game.'}
 };
 function badgeTierName(id, tier) {
   var d = BADGE_DEFS[id]; if (!d) return '';
@@ -4826,7 +4828,7 @@ var NFT_INCOME_RATE_OVERRIDES = {event_gta6: 136.66, lottery_nft: 3, jackpot: 17
   traveler_1: 450, traveler_2: 1350, traveler_3: 3600, traveler_4: 9000,
   premium_1: 15, premium_2: 50, premium_3: 150, clanwin_1: 35,
   captain_1: 300, captain_2: 1000, captain_3: 5000,
-  prize_1: 200, prize_2: 700, prize_3: 3000};
+  prize_1: 200, prize_2: 700, prize_3: 3000, event_halfyear: 1000};
 function nftRatePerDay(id, tier) {
   if (tier && NFT_INCOME_RATE_OVERRIDES[id+'_'+tier] !== undefined) return NFT_INCOME_RATE_OVERRIDES[id+'_'+tier];
   return NFT_INCOME_RATE_OVERRIDES[id] || (NFT_INCOME_RATE_PER_SEC * 86400);
@@ -7399,6 +7401,7 @@ function showNamedBadgeDetail(id) {
     + (count>0 ? '<div style="color:#6ddc6d;font-weight:600;margin-bottom:8px">✅ '+t('Получено раз: ','Times earned: ')+count+'</div>'+listHtml
                 : '<div style="color:#90caf9">🔒 '+t('Ещё не получено','Not earned yet')
                   + (id==='event_gta6' && typeof badgesValues[id]==='number' ? '<br>'+fmtXp(badgesValues[id])+' / 1000 '+t('рыб за сегодня','fish today') : '')
+                  + (id==='event_halfyear' && typeof badgesValues[id]==='number' ? '<br>'+fmtXp(badgesValues[id])+' / 3000 '+t('рыб за сегодня','fish today') : '')
                   + '</div>')
     + '</div>'
     + '<button onclick="closeBadgeModal()" style="width:100%;padding:12px;background:#1565c0;border:none;border-radius:10px;color:#fff;font-size:14px;font-weight:600;cursor:pointer">'+t('Закрыть','Close')+'</button>'
