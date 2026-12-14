@@ -500,6 +500,10 @@ DEPOSIT_MIN_AMOUNT = 50000
 DEPOSIT_RATES = {15: 0.08, 30: 0.12}  # срок в днях -> ставка ГОДОВЫХ (не за весь срок!)
 DEPOSIT_YEAR_DAYS = 365
 LOCATION_ORDER = {'pond': 1, 'river': 2, 'tropics': 3, 'deep': 4, 'space': 5}
+# Оптовая покупка круток лотереи (14.12.2026, решение Саши): 12 круток по цене 10 —
+# тот же ⭐/крутку тариф, что у одиночной (get_location_order), бонус 12/10 = 1.2.
+LOTTERY_BULK_SPINS = 12
+LOTTERY_BULK_PRICE_UNITS = 10
 
 # ── Формулы экономики (зеркалят index.html) — используются ТОЛЬКО для расчёта
 # верхнего "потолка" правдоподобного заработка на /sync, не для точной симуляции игры.
@@ -1550,6 +1554,23 @@ async def create_invoice(request):
                 payload=payload,
                 currency="XTR",
                 prices=[LabeledPrice(label="Boost", amount=price)],
+                provider_token="",
+            )
+            return web.json_response({'link': link}, headers=CORS)
+
+        elif action == 'lottery_bulk':
+            # Оптовая покупка круток лотереи (14.12.2026, решение Саши): 12 круток за
+            # цену 10 обычных — та же цена за крутку, что и у одиночной (get_location_order,
+            # 1/2/3/4/5⭐ по локации), просто ×10 монет вместо ×1 за ×12 круток (бонус 20%).
+            user_id = real_user_id
+            price = LOTTERY_BULK_PRICE_UNITS * await get_location_order(user_id)
+            payload = f"lb:{user_id}"
+            link = await bot.create_invoice_link(
+                title="Лотерея ×12",
+                description=f"{LOTTERY_BULK_SPINS} lottery spins",
+                payload=payload,
+                currency="XTR",
+                prices=[LabeledPrice(label="Lottery x12", amount=price)],
                 provider_token="",
             )
             return web.json_response({'link': link}, headers=CORS)
@@ -6839,7 +6860,7 @@ async def load_fish_stats(pid):
 BULK_SELL_RATE = {'fresh': 0.01, 'filet': 0.02, 'dried': 0.03}  # плоская ставка за штуку, * множитель локации
 
 
-def pick_lottery_prize(mult, jackpot, include_jackpot=True, allow_free=True, allow_nft=True):
+def pick_lottery_prize(mult, jackpot, include_jackpot=True, allow_nft=True):
     """
     Определяет приз лотереи — точная копия весов из index.html, но теперь единственное
     место, где это решается (сервер), а не клиент. Возвращает dict с полями:
@@ -6868,25 +6889,31 @@ def pick_lottery_prize(mult, jackpot, include_jackpot=True, allow_free=True, all
         {'kind': 'fish', 'amount': f1, 'label': f'🐟 {f1:,} рыб на склад', 'weight': 45},
         {'kind': 'salt', 'amount': s1, 'label': f'🧂 {s1:,} соли на склад', 'weight': 10},
         {'kind': 'knife', 'amount': k1, 'label': f'🔪 {k1:,} ножей на склад', 'weight': 7},
-        {'kind': 'truck_ticket', 'amount': 1, 'label': '🚛 Билет на аренду грузовика (12ч)', 'weight': 3},
-        # 11.11.2026 (решение Саши): новые призы без денег — энергия +25, Удачная рыбалка на 1 час,
-        # бесплатная крутка (сразу крутим ещё раз, см. roll_lottery_prize). Вес взят у сапога (30 → 10),
-        # сумма весов осталась 160 — доли старых призов и 1% джекпота не изменились.
+        # 14.12.2026 (решение Саши): билет на грузовик снижен с 3 до 2.43 (~1.85% → ~1.5%),
+        # снятые 0.4 п.п. переданы дырявому сапогу (см. ниже, weight 10 → 10.65).
+        {'kind': 'truck_ticket', 'amount': 1, 'label': '🚛 Билет на аренду грузовика (12ч)', 'weight': 2.43},
+        # 11.11.2026 (решение Саши): новые призы без денег — энергия +25, Удачная рыбалка на 1 час.
+        # Вес взят у сапога (30 → 10), сумма весов осталась 160 — доли старых призов и 1% джекпота
+        # не изменились. 14.12.2026: третий приз этой пачки, «бесплатная крутка», заменён на билет
+        # бесплатного ускорения доставки (решение Саши) — тот же вес 4, доли остальных призов
+        # не изменились. Билет копится в saves/{pid}.deliveryTickets (см. use_delivery_ticket),
+        # тратится игроком на кнопке "Бесплатно" рядом с платным 🚀 на Рынке — там, где обычно
+        # ускоряют доставку за ⭐ (не влияет на экономику: деньги за рыбу уже лежат в эскроу
+        # с момента продажи, билет просто пропускает ожидание таймера на клиенте).
         {'kind': 'energy', 'amount': LOTTERY_ENERGY_PRIZE, 'label': f'⚡ +{LOTTERY_ENERGY_PRIZE} энергии', 'weight': 10},
         {'kind': 'luck', 'amount': LOTTERY_LUCK_MIN, 'label': f'🎣 Удачная рыбалка на {LOTTERY_LUCK_MIN} мин', 'weight': 6},
-        {'kind': 'boot', 'amount': 0, 'label': '👢 Дырявый сапог... в следующий раз повезёт!', 'weight': 10},
+        {'kind': 'delivery_ticket', 'amount': 1, 'label': '🎫 Билет бесплатного ускорения доставки', 'weight': 4},
+        {'kind': 'boot', 'amount': 0, 'label': '👢 Дырявый сапог... в следующий раз повезёт!', 'weight': 10.65},
     ]
     if allow_nft:
         # 19.11.2026 (решение Саши): отдельная настоящая NFT как приз лотереи — очень
-        # редкий (вес 2 из общих 162), в очередь на чеканку вручную, как и NFT за значки
+        # редкий (вес 2 из общих ~162, без джекпота), в очередь на чеканку вручную, как и NFT за значки
         # (см. award_named_badge/lottery_nft_of, /nftqueue, /nftmint подхватывают сами).
         # С 24.11 недоступен бесплатным круткам (реклама/Premium) — чеканка стоит реальный
         # газ TON, а эти крутки ничем не ограничены по числу, так что иначе NFT можно
         # было бы фармить бесконечно и бесплатно (повод — разбор с Сашей по @Upasigospod,
         # у которого набралось 2 штуки в основном с рекламных круток).
         prizes.append({'kind': 'nft', 'amount': 1, 'label': '🖼 Редкая NFT! Жди личного сообщения.', 'weight': 2})
-    if allow_free:
-        prizes.append({'kind': 'free_spin', 'amount': 1, 'label': '🎟 Бесплатная крутка', 'weight': 4})
     # Пока накопленный джекпот меньше порога — его вообще не добавляем в пул призов,
     # то есть выиграть его физически нельзя (вес 0 и "weight: 0.0001" дали бы то же самое,
     # но явное условие понятнее). Выше порога — флэт 1% шанс (раньше было 0.1% в
@@ -6933,15 +6960,12 @@ async def claim_jackpot_prize(session, base, prize, mult):
 
 
 async def roll_lottery_prize(session, base, mult, jackpot, include_jackpot=True, allow_nft=True):
-    """Выбирает приз и сразу забирает джекпот, если выпал. «🎟 Бесплатная крутка» (11.11.2026) — сразу
-    крутим ещё раз, второй приз кладём в prize['bonus'] (без новой бесплатной крутки — без цепочек).
-    Начисляются оба одной записью (lottery_apply_prizes). allow_nft=False — см. pick_lottery_prize
-    (крутки за рекламу и бесплатная Premium-крутка NFT выдавать не должны, 24.11)."""
-    prize = await claim_jackpot_prize(session, base, pick_lottery_prize(mult, jackpot, include_jackpot, allow_nft=allow_nft), mult)
-    if prize.get('kind') == 'free_spin':
-        prize['bonus'] = await claim_jackpot_prize(
-            session, base, pick_lottery_prize(mult, jackpot, include_jackpot, allow_free=False, allow_nft=allow_nft), mult)
-    return prize
+    """Выбирает приз и сразу забирает джекпот, если выпал. allow_nft=False — см. pick_lottery_prize
+    (крутки за рекламу и бесплатная Premium-крутка NFT выдавать не должны, 24.11).
+    «🎟 Бесплатная крутка» убрана из призов 14.12.2026 (решение Саши) — prize['bonus']
+    (второй приз следующим броском) больше никогда не выставляется; lottery_prize_list
+    это переживает штатно (bonus просто отсутствует)."""
+    return await claim_jackpot_prize(session, base, pick_lottery_prize(mult, jackpot, include_jackpot, allow_nft=allow_nft), mult)
 
 
 def lottery_prize_list(prize):
@@ -6996,7 +7020,7 @@ async def lottery_max_energy(session, base, pid, sv, now_ms, user_id):
 def lottery_apply_prizes(merged, prize, now_ms, max_energy=100):
     """Начисляет приз (и второй приз бесплатной крутки) в merged — копию saves. Каждый следующий приз
     считается от уже обновлённого merged. 'jackpot' здесь не начисляется (глобальный пул), 'luck' —
-    бустер, его включает игра (boosts пишет клиент), 'boot'/'free_spin' — ничего."""
+    бустер, его включает игра (boosts пишет клиент), 'boot' — ничего."""
     for p in lottery_prize_list(prize):
         kind = p.get('kind')
         if kind == 'coins':
@@ -7014,6 +7038,8 @@ def lottery_apply_prizes(merged, prize, now_ms, max_energy=100):
             merged[field] = by_loc
         elif kind == 'truck_ticket':
             merged['truckTickets'] = (merged.get('truckTickets') or 0) + 1
+        elif kind == 'delivery_ticket':
+            merged['deliveryTickets'] = (merged.get('deliveryTickets') or 0) + 1
         elif kind == 'energy':
             # +25 к текущей энергии (с регеном по времени) — даже сверх полного бака (energy_now).
             last_upd = merged.get('lastEnergyUpdate') or now_ms
@@ -7152,6 +7178,120 @@ async def apply_lottery_prize(pid, prize, mult, grow_jackpot, username='Игро
                     break
         if lottery_nft_of(prize):
             await handle_lottery_nft_win(pid, username, _uid_of(None, pid), now_ms)
+
+
+async def apply_lottery_bulk_prizes(pid, mult, jackpot, username='Игрок', via='star', count=LOTTERY_BULK_SPINS, grow_jackpot=True):
+    """
+    Оптовая покупка круток лотереи (14.12.2026, решение Саши) — та же механика, что
+    apply_lottery_prize, но `count` круток за ОДНУ запись в saves/{pid} (а не count
+    отдельных PUT) — иначе трафик на самый дорогой узел (saves/{pid}, см. "Трафик
+    Firebase") вырос бы в 12 раз на каждую такую покупку. Джекпот — отдельный маленький
+    узел (jackpot/amount), его читаем/пишем за КАЖДУЮ крутку как обычно
+    (claim_jackpot_prize внутри roll_lottery_prize, рост +0.5 ниже) — это дёшево по
+    трафику в отличие от saves/{pid}.
+    """
+    import aiohttp
+    base = "https://fishfarm-3a4f8-default-rtdb.firebaseio.com"
+    saves_url = f"{base}/saves/{pid}.json{FB_AUTH}"
+    all_prizes = []
+    sv = {}
+    stats = {}
+    async with aiohttp.ClientSession() as session:
+        for attempt in range(6):
+            async with session.get(saves_url, headers={"X-Firebase-ETag": "true"}) as resp:
+                etag = resp.headers.get("ETag")
+                sv = await resp.json()
+            sv = sv or {}
+
+            merged = dict(sv)
+            now_ms = int(time_module.time() * 1000)
+            max_energy = await lottery_max_energy(session, base, pid, sv, now_ms, pid[3:])
+            all_prizes = []
+            for _ in range(count):
+                prize = await roll_lottery_prize(session, base, mult, jackpot)
+                all_prizes.append(prize)
+                stats = lottery_apply_prizes(merged, prize, now_ms, max_energy)
+            spins_key = f"{via}Spins"
+            stats[spins_key] = (stats.get(spins_key) or 0) + count
+            merged['lotteryStats'] = stats
+
+            headers = {"If-Match": etag} if etag else {}
+            try:
+                async with session.put(saves_url, json=merged, headers=headers) as put_resp:
+                    if put_resp.status == 412:
+                        continue
+                    break
+            except Exception:
+                break  # не смогли записать — лучше не начислить молча дважды, чем гадать
+
+        try:
+            if _any_lap_crossed(_lottery_total_spins(sv.get('lotteryStats')),
+                                 _lottery_total_spins(stats), BADGE_DEFS['gambler']['thresholds']):
+                await update_badge_laps(pid, 'gambler', _lottery_total_spins(stats), now_ms)
+        except Exception as e:
+            print(f"[badges] gambler {pid}: {e}")
+        try:
+            if _any_lap_crossed(_lottery_boot_count(sv.get('lotteryStats')),
+                                 _lottery_boot_count(stats), BADGE_DEFS['boot']['thresholds']):
+                await update_badge_laps(pid, 'boot', _lottery_boot_count(stats), now_ms)
+        except Exception as e:
+            print(f"[badges] boot {pid}: {e}")
+
+        # Результат клиенту — весь список призов одной записью с меткой bulk:True
+        # (см. displayServerLotteryBulk в index.html), по той же схеме, что и для
+        # одиночной крутки (pending_boosts/lottery_result).
+        try:
+            await session.put(f"{base}/pending_boosts/{pid}/lottery_result.json{FB_AUTH}",
+                               json={"bulk": True, "count": count, "prizes": all_prizes})
+        except Exception:
+            pass
+
+        fish_won = sum(p['amount'] for prize in all_prizes for p in lottery_prize_list(prize) if p.get('kind') == 'fish')
+        if fish_won:
+            try:
+                await session.patch(f"{base}/leaderboard/{pid}.json{FB_AUTH}", json={'caught': merged.get('caught', 0)})
+            except Exception:
+                pass
+            await _bf_track_catch(session, base, pid)
+            _spawn_bg(bump_fish_stats(pid, {f"{sv.get('loc') if sv.get('loc') in FISH_BY_LOC else 'pond'}/c": fish_won}))
+
+        try:
+            coins_before_log = round(float(sv.get('coins', 0) or 0) * 100) / 100
+            coins_after_log = round(float(merged.get('coins', sv.get('coins', 0)) or 0) * 100) / 100
+            await session.post(f"{base}/action_logs/{pid}.json{FB_AUTH}", json={
+                "ts": int(time_module.time() * 1000),
+                "coins_before": coins_before_log,
+                "coins_after": coins_after_log,
+                "n_actions": count,
+                "src": f"lottery_{via}_bulk",
+                "prize": '+'.join(p.get('kind') or '?' for prize in all_prizes for p in lottery_prize_list(prize))
+            })
+        except Exception:
+            pass
+
+        for prize in all_prizes:
+            jp_won = lottery_jackpot_of(prize)
+            if jp_won:
+                # пул уже сброшен в claim_jackpot_prize (внутри roll_lottery_prize)
+                await broadcast_jackpot_win(username, jp_won['amount'], _uid_of(None, pid))
+                try:
+                    await award_badge(pid, 'jackpot', 1, now_ms)
+                except Exception as e:
+                    print(f"[badges] jackpot {pid}: {e}")
+            elif grow_jackpot:
+                jackpot_url = f"{base}/jackpot/amount.json{FB_AUTH}"
+                for j_attempt in range(6):
+                    async with session.get(jackpot_url, headers={"X-Firebase-ETag": "true"}) as jresp:
+                        jetag = jresp.headers.get("ETag")
+                        j = await jresp.json()
+                    j = j if (j and 50 <= j <= 1000) else 50
+                    jheaders = {"If-Match": jetag} if jetag else {}
+                    async with session.put(jackpot_url, json=round((j + 0.5) * 10) / 10, headers=jheaders) as jput:
+                        if jput.status == 412:
+                            continue
+                        break
+            if lottery_nft_of(prize):
+                await handle_lottery_nft_win(pid, username, _uid_of(None, pid), now_ms)
 
 
 async def get_market_prices():
@@ -8289,6 +8429,7 @@ async def process_actions(request):
     rejected = 0
     legacy_prize_attempts = 0  # см. LEGACY_CLIENT_PRIZE_ACTIONS
     truck_tickets_used = 0     # см. use_truck_ticket
+    delivery_tickets_used = 0  # см. use_delivery_ticket
     fish_caught_by_loc = {}   # улов этого запроса по локациям — для fish_stats (лимит видов при продаже)
     fish_stats = None         # fish_stats/{pid}, читается лениво при первой продаже
     fish_stats_loaded = False
@@ -8792,6 +8933,14 @@ async def process_actions(request):
             # Билет на аренду грузовика (12 ч) — сами билеты и срок аренды теперь считает
             # сервер (truckTickets / truckRentalUntil), см. retry-цикл записи ниже.
             truck_tickets_used += 1
+
+        elif a_type == 'use_delivery_ticket':
+            # Билет бесплатного ускорения доставки (14.12.2026, приз лотереи) — списание
+            # считает сервер (deliveryTickets, retry-цикл записи ниже), как и билет на грузовик.
+            # Само "ускорение" ничего не меняет на сервере: деньги за рыбу уже лежат в эскроу
+            # с момента продажи (см. 'sell'/'collect_delivery') — клиент просто сразу шлёт
+            # collect_delivery, не дожидаясь таймера. Билет только разрешает это сделать раньше.
+            delivery_tickets_used += 1
 
         elif a_type == 'buy_transport':
             tr_id = act.get('transport')
@@ -9336,11 +9485,16 @@ async def process_actions(request):
                 if used_now:
                     merged['truckTickets'] = fresh_tickets - used_now
                     merged['truckRentalUntil'] = max(now_ms, truck_rental_until(fresh_sv, now_ms)) + used_now * TRUCK_RENTAL_MS
+                fresh_delivery_tickets = int(fresh_sv.get('deliveryTickets') or 0)
+                delivery_used_now = min(delivery_tickets_used, max(0, fresh_delivery_tickets))
+                if delivery_used_now:
+                    merged['deliveryTickets'] = fresh_delivery_tickets - delivery_used_now
                 if purchased_coins_delta:
                     merged['purchasedCoins'] = round(float(fresh_sv.get('purchasedCoins') or 0) + purchased_coins_delta, 2)
                     merged['purchasedStars'] = int(fresh_sv.get('purchasedStars') or 0) + purchased_stars_delta
                 response_truck = {'truckTickets': int(merged.get('truckTickets') or 0),
-                                  'truckRentalUntil': truck_rental_until(merged, now_ms)}
+                                  'truckRentalUntil': truck_rental_until(merged, now_ms),
+                                  'deliveryTickets': int(merged.get('deliveryTickets') or 0)}
                 async with session.put(saves_url, json=merged, headers=save_headers) as sput:
                     if sput.status == 412:
                         continue  # кто-то записал раньше нас — перечитываем свежий баланс и повторяем
@@ -16141,6 +16295,7 @@ async def successful_payment(message: types.Message):
     try:
         label = BOOST_LABELS.get(payload.split(':')[1], payload) if payload.startswith('bo:') else \
                 ('Обмен на USDT' if payload.startswith('ex:') else
+                 'Лотерея ×12' if payload.startswith('lb:') else
                  'Покупка монет' if payload.startswith('cn:') else
                  'Premium подписка' if payload.startswith('sub:') or payload.startswith('sub45:') else
                  'Слот клана' if payload.startswith('cs:') else
@@ -16240,6 +16395,35 @@ async def successful_payment(message: types.Message):
                 f"✅ Payment received! 💰 {coins_amount:,} coins are on the way — open the game."))
         except Exception as e:
             await _alert_payment_fulfillment_failed(user_id, "Покупка монет", detail=f"{stars}⭐ → {base_coins}×множитель: {e}")
+        return
+
+    if payload.startswith('lb:'):
+        # Оптовая покупка круток лотереи (14.12.2026) — та же схема, что одиночная
+        # платная крутка ниже ('bo:lottery:'), только count=LOTTERY_BULK_SPINS прогоняется
+        # одной записью в saves/{pid} (apply_lottery_bulk_prizes).
+        parts   = payload.split(':')
+        user_id = parts[1] if len(parts) > 1 else str(message.from_user.id)
+        pid = f"tg_{user_id}"
+        try:
+            import aiohttp
+            base = "https://fishfarm-3a4f8-default-rtdb.firebaseio.com"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"{base}/saves/{pid}.json{FB_AUTH}") as resp:
+                    sv = await resp.json()
+                sv = sv or {}
+                ulocs = sv.get('ulocs') or ['pond']
+                mult = 1
+                for loc_id in ulocs:
+                    m = LOCATION_MULT.get(loc_id, 1)
+                    if m > mult:
+                        mult = m
+                async with session.get(f"{base}/jackpot/amount.json{FB_AUTH}") as resp2:
+                    jackpot = await resp2.json()
+                jackpot = jackpot if (jackpot and 50 <= jackpot <= 1000) else 50
+            username = message.from_user.username or message.from_user.first_name or 'Игрок'
+            await apply_lottery_bulk_prizes(pid, mult, jackpot, username, 'star')
+        except Exception as e:
+            await _alert_payment_fulfillment_failed(user_id, 'Лотерея ×12', str(e))
         return
 
     if payload.startswith('bo:'):

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-14.3">
+<meta name="ff-build" content="2026-12-14.7">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -388,12 +388,14 @@ body{background:#0a0f1e !important}
 .bs-2btn .btn{padding:12px 6px;font-size:12.5px;border-radius:14px}
 .bs-ad{background:#1a2540 !important;border:1px solid #2a3a5c}
 .bs-lottery{background:linear-gradient(140deg,#1e1038,#341a66);border-color:#6d43e0}
-.bs-wheel{flex-shrink:0;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))}
+.bs-wheel{display:flex;justify-content:center;margin-bottom:8px;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))}
+.bs-spinner-big{transform-origin:250px 250px;animation:dlspin 18s linear infinite}
 .bs-spinner{transform-origin:48px 48px;animation:dlspin 18s linear infinite}
 .bs-prizes{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
 .bs-prizes span{font-size:10.5px;font-weight:700;color:#e3d4ff;background:rgba(0,0,0,.28);border-radius:8px;padding:4px 8px}
 .bs-prizes .jp{background:#3a2a06;color:#ffc94d;border:1px solid #b8892c}
 .bs-spin{background:linear-gradient(180deg,#c08bff,#8a5ae0) !important;color:#fff !important;box-shadow:0 3px 0 #5a32a8}
+.bs-bulk{width:100%;margin-top:8px;padding:11px 6px;font-size:12.5px;border-radius:14px;background:linear-gradient(180deg,#ffd46b,#f5b324) !important;color:#3a2400 !important;font-weight:800;box-shadow:0 3px 0 #a86f05}
 .bs-sec{display:flex;justify-content:space-between;align-items:baseline}
 .bs-sec b{font-size:14px;color:#fff}
 .bs-sec span{font-size:11px;color:#ffc94d;font-weight:700}
@@ -1010,7 +1012,7 @@ var state = {
   driverTransport:null,selectedDriverFish:null,selectedDriverDried:false,selectedDriverFilet:false,selectedDriverItems:[],driverSaltOrder:0,driverKnifeOrder:0,
   drying:[],driedFish:[],
   boosts:{doubleTap:0, turboDry:false, luckyRod:0, turboSpeed:0, turboPack:false, truckRental:0, fridge:0},
-  truckTickets:0,
+  truckTickets:0, deliveryTickets:0,
   premiumUntil:0, premiumFreeSpinDate:0, premiumFreeRepairDate:0, // premiumUntil — кэш из Firebase, не сохраняется локально как источник истины
   energy:100, lastEnergyUpdate:0, lastAdEnergyRefill:0, lastAdLotterySpin:0, fishSinceEnergySpend:0,
   quests:[], questsDate:0, questProgress:{},
@@ -1049,6 +1051,9 @@ function weatherName(id) {
 // (НЕЧЁТНЫЙ_ЧАС:12 каждые 2 ч), и лидеры ловили окна по будильнику. Теперь игра спрашивает
 // сервер: GET /rare_fish раз в минуту, пока игра открыта, и поле rare в каждом ответе /actions.
 var AD_ENERGY_COOLDOWN = 30 * 60 * 1000; // энергия за рекламу раз в 30 мин (21.10.2026, было 10) — как AD_ENERGY_COOLDOWN_MS в bot.py
+// Оптовая покупка круток лотереи (14.12.2026) — как LOTTERY_BULK_SPINS/LOTTERY_BULK_PRICE_UNITS в bot.py
+var LOTTERY_BULK_SPINS = 12;
+var LOTTERY_BULK_PRICE_UNITS = 10;
 var RARE_FISH = {name:'Осетрина', emoji:'🫍', price: 25, life: 0.33}; // цена 25🪙, живёт 10мин
 var rareFishActive = false;
 var rareFishEndsAt = 0;   // по часам ЭТОГО устройства: Date.now() + leftMs от сервера
@@ -1613,7 +1618,7 @@ function save(immediate) {
       // и он честно отклонялся сервером ("прошло 0 дней"). Подтверждённый случай:
       // ID 8824257585 — бонус +500 показан, но не начислен после 8 дней отсутствия.
       for (var fbKey in saveData) {
-        if (fbKey==='coins' || fbKey==='caught' || fbKey==='truckTickets' || fbKey==='totalEarned' || fbKey==='energy' || fbKey==='upgLevels' || fbKey==='lastEnergyUpdate' || fbKey==='unsoldCaught' || fbKey==='lastAdLotterySpin' || fbKey==='premiumFreeSpinDate' || fbKey==='unlockedTransports' || fbKey==='durability' || fbKey==='dailyDay' || fbKey==='dailyLastClaim' || fbKey==='comebackClaimedAt' || fbKey==='questBonusDate' || fbKey==='ulocs' || fbKey==='loc' || fbKey==='deliveryEscrow' || fbKey==='deliveryEscrow2' || fbKey==='lastSeen' || fbKey==='deposits' || fbKey==='prices' || fbKey==='priceTs') continue;
+        if (fbKey==='coins' || fbKey==='caught' || fbKey==='truckTickets' || fbKey==='deliveryTickets' || fbKey==='totalEarned' || fbKey==='energy' || fbKey==='upgLevels' || fbKey==='lastEnergyUpdate' || fbKey==='unsoldCaught' || fbKey==='lastAdLotterySpin' || fbKey==='premiumFreeSpinDate' || fbKey==='unlockedTransports' || fbKey==='durability' || fbKey==='dailyDay' || fbKey==='dailyLastClaim' || fbKey==='comebackClaimedAt' || fbKey==='questBonusDate' || fbKey==='ulocs' || fbKey==='loc' || fbKey==='deliveryEscrow' || fbKey==='deliveryEscrow2' || fbKey==='lastSeen' || fbKey==='deposits' || fbKey==='prices' || fbKey==='priceTs') continue;
         fbSaveData[fbKey] = saveData[fbKey];
       }
       // Цены рынка в Firebase не храним (09.10.2026): это ~15% каждого сохранения, а игра и так
@@ -1741,6 +1746,7 @@ function load() {
     state.driedFish         = s.driedFish || [];
     state.boosts            = s.boosts    || {doubleTap:0,turboDry:false,luckyRod:0,turboSpeed:0,truckRental:0};
     state.truckTickets       = s.truckTickets || 0;
+    state.deliveryTickets    = s.deliveryTickets || 0;
     state.premiumFreeSpinDate = s.premiumFreeSpinDate || 0;
     state.premiumFreeRepairDate = s.premiumFreeRepairDate || 0;
     state.energy = (typeof s.energy==="number") ? s.energy : 100;
@@ -2702,7 +2708,8 @@ function renderMarket() {
       +'<div style="font-size:12px;color:#90caf9;margin-bottom:6px">'+t('Рыб: ','Fish: ')+dlv.count+t(' · Выручка: ',' · Revenue: ')+'🪙'+fmt(dlv.earnings)+'</div>'
       +'<div style="background:#1a1a2e;border-radius:6px;height:8px;margin-bottom:4px"><div style="background:#1565c0;height:8px;border-radius:6px;width:'+pct+'%"></div></div>'
       +'<div style="font-size:11px;color:#666;text-align:center;position:relative">'+t('Прибудет через ','Arrives in ')+left+t('с','s')
-      +' <button onclick="buyBoost(\'instantDelivery\')" style="margin-left:4px;padding:1px 7px;font-size:10px;line-height:16px;border-radius:9px;border:none;background:#FFD700;color:#1a1a2e;font-weight:600;cursor:pointer;vertical-align:middle">🚀⭐'+scaledBoostPrice(1,1)+'</button></div></div>';
+      +' <button onclick="buyBoost(\'instantDelivery\')" style="margin-left:4px;padding:1px 7px;font-size:10px;line-height:16px;border-radius:9px;border:none;background:#FFD700;color:#1a1a2e;font-weight:600;cursor:pointer;vertical-align:middle">🚀⭐'+scaledBoostPrice(1,1)+'</button>'
+      +((state.deliveryTickets||0)>0?' <button onclick="useDeliveryTicket()" style="margin-left:4px;padding:1px 7px;font-size:10px;line-height:16px;border-radius:9px;border:none;background:#4caf50;color:#fff;font-weight:600;cursor:pointer;vertical-align:middle">🎫 '+t('Бесплатно (','Free (')+state.deliveryTickets+')</button>':'')+'</div></div>';
   }
 
   // Доставка водителя (delivery2)
@@ -2714,7 +2721,8 @@ function renderMarket() {
       +'<div style="font-size:12px;color:#90caf9;margin-bottom:6px">'+t('Рыб: ','Fish: ')+dlv2.count+t(' · Твоя выручка: ',' · Your revenue: ')+'🪙'+fmt(dlv2.earnings)+' <span style="color:#666">'+t('(−30% водителю)','(−30% to driver)')+'</span></div>'
       +'<div style="background:#1a1a2e;border-radius:6px;height:8px;margin-bottom:4px"><div style="background:#6a4fc2;height:8px;border-radius:6px;width:'+pct2+'%"></div></div>'
       +'<div style="font-size:11px;color:#666;text-align:center">'+t('Прибудет через ','Arrives in ')+left2+t('с','s')
-      +(dlv?'':' <button onclick="buyBoost(\'instantDelivery\')" style="margin-left:4px;padding:1px 7px;font-size:10px;line-height:16px;border-radius:9px;border:none;background:#FFD700;color:#1a1a2e;font-weight:600;cursor:pointer;vertical-align:middle">🚀⭐'+scaledBoostPrice(1,1)+'</button>')+'</div></div>';
+      +(dlv?'':' <button onclick="buyBoost(\'instantDelivery\')" style="margin-left:4px;padding:1px 7px;font-size:10px;line-height:16px;border-radius:9px;border:none;background:#FFD700;color:#1a1a2e;font-weight:600;cursor:pointer;vertical-align:middle">🚀⭐'+scaledBoostPrice(1,1)+'</button>')
+      +(!dlv && (state.deliveryTickets||0)>0?' <button onclick="useDeliveryTicket()" style="margin-left:4px;padding:1px 7px;font-size:10px;line-height:16px;border-radius:9px;border:none;background:#4caf50;color:#fff;font-weight:600;cursor:pointer;vertical-align:middle">🎫 '+t('Бесплатно (','Free (')+state.deliveryTickets+')</button>':'')+'</div></div>';
   }
 
   // Кнопка найма водителя добавится после вычисления hasFresh/hasDried/hasFilets
@@ -3880,13 +3888,10 @@ function allTransportFull() {
   for (var k in state.durability) { if (state.durability[k] < 100) return false; }
   return true;
 }
-var LOTTERY_WHEEL_SVG = '<svg viewBox="0 0 96 96" width="64" height="64"><g class="bs-spinner">'
-  +'<circle cx="48" cy="48" r="44" fill="#1e1038" stroke="#FFC24B" stroke-width="4"/>'
-  +'<path d="M48 48 L48 6 A42 42 0 0 1 77.7 18.3Z" fill="#3ee6c4"/><path d="M48 48 L77.7 18.3 A42 42 0 0 1 90 48Z" fill="#C08BFF"/>'
-  +'<path d="M48 48 L90 48 A42 42 0 0 1 77.7 77.7Z" fill="#FFC24B"/><path d="M48 48 L77.7 77.7 A42 42 0 0 1 48 90Z" fill="#5B8BFF"/>'
-  +'<path d="M48 48 L48 90 A42 42 0 0 1 18.3 77.7Z" fill="#3ee6c4"/><path d="M48 48 L18.3 77.7 A42 42 0 0 1 6 48Z" fill="#FF8A3D"/>'
-  +'<path d="M48 48 L6 48 A42 42 0 0 1 18.3 18.3Z" fill="#C08BFF"/><path d="M48 48 L18.3 18.3 A42 42 0 0 1 48 6Z" fill="#FF5A3C"/></g>'
-  +'<circle cx="48" cy="48" r="10" fill="#FFC24B" stroke="#3A2400" stroke-width="2"/><path d="M48 0 L54 12 L42 12Z" fill="#FFFFFF"/></svg>';
+// Большое колесо лотереи (14.12.2026, решение Саши) — пурпурный обод, плоские секторы в цветах
+// игры (#132a44/#1fb89a), смайлики вместо иконок (Telegram рисует их лучше, чем десктоп).
+// Вращается тем же способом, что и раньше (см. .bs-spinner-big ниже, keyframes dlspin 18s).
+var LOTTERY_WHEEL_SVG = '<svg viewBox="0 0 500 480" width="220" height="211" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="lwPurple" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#b79bff"/><stop offset="50%" stop-color="#7a52d6"/><stop offset="100%" stop-color="#4a2a7a"/></linearGradient><radialGradient id="lwHub" cx="40%" cy="35%" r="70%"><stop offset="0%" stop-color="#ffe9a8"/><stop offset="60%" stop-color="#ffc24b"/><stop offset="100%" stop-color="#a86f05"/></radialGradient></defs><circle cx="250" cy="250" r="220" fill="url(#lwPurple)" stroke="#2a1a4a" stroke-width="4"/><circle cx="250" cy="250" r="220" fill="none" stroke="#e3d4ff" stroke-width="2" opacity="0.6"/><circle cx="250" cy="250" r="198" fill="#2a1a4a"/><g class="bs-spinner-big"><path d="M250,250 L250.0,60.0 A190,190 0 0,1 384.4,115.6 Z" fill="#132a44"/><path d="M250,250 L384.4,115.6 A190,190 0 0,1 440.0,250.0 Z" fill="#1fb89a"/><path d="M250,250 L440.0,250.0 A190,190 0 0,1 384.4,384.4 Z" fill="#132a44"/><path d="M250,250 L384.4,384.4 A190,190 0 0,1 250.0,440.0 Z" fill="#1fb89a"/><path d="M250,250 L250.0,440.0 A190,190 0 0,1 115.6,384.4 Z" fill="#132a44"/><path d="M250,250 L115.6,384.4 A190,190 0 0,1 60.0,250.0 Z" fill="#1fb89a"/><path d="M250,250 L60.0,250.0 A190,190 0 0,1 115.6,115.6 Z" fill="#132a44"/><path d="M250,250 L115.6,115.6 A190,190 0 0,1 250.0,60.0 Z" fill="#1fb89a"/><line x1="250" y1="250" x2="250.0" y2="60.0" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="384.4" y2="115.6" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="440.0" y2="250.0" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="384.4" y2="384.4" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="250.0" y2="440.0" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="115.6" y2="384.4" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="60.0" y2="250.0" stroke="#FFD700" stroke-width="2" opacity="0.5"/><line x1="250" y1="250" x2="115.6" y2="115.6" stroke="#FFD700" stroke-width="2" opacity="0.5"/><text x="293.6" y="144.7" transform="rotate(22.5,293.6,144.7)" text-anchor="middle" dominant-baseline="central" font-size="30">🪙</text><text x="313.3" y="97.3" transform="rotate(22.5,313.3,97.3)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">300</text><text x="355.3" y="206.4" transform="rotate(67.5,355.3,206.4)" text-anchor="middle" dominant-baseline="central" font-size="30">🐟</text><text x="402.7" y="186.7" transform="rotate(67.5,402.7,186.7)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">Рыба</text><text x="355.3" y="293.6" transform="rotate(112.5,355.3,293.6)" text-anchor="middle" dominant-baseline="central" font-size="30">🧂</text><text x="402.7" y="313.3" transform="rotate(112.5,402.7,313.3)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">Соль</text><text x="293.6" y="355.3" transform="rotate(157.5,293.6,355.3)" text-anchor="middle" dominant-baseline="central" font-size="30">🗡️</text><text x="313.3" y="402.7" transform="rotate(157.5,313.3,402.7)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">Ножи</text><text x="206.4" y="355.3" transform="rotate(202.5,206.4,355.3)" text-anchor="middle" dominant-baseline="central" font-size="30">🚛</text><text x="186.7" y="402.7" transform="rotate(202.5,186.7,402.7)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">Грузовик</text><text x="144.7" y="293.6" transform="rotate(247.5,144.7,293.6)" text-anchor="middle" dominant-baseline="central" font-size="30">⚡</text><text x="97.3" y="313.3" transform="rotate(247.5,97.3,313.3)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">Энергия</text><text x="144.7" y="206.4" transform="rotate(292.5,144.7,206.4)" text-anchor="middle" dominant-baseline="central" font-size="30">🎫</text><text x="97.3" y="186.7" transform="rotate(292.5,97.3,186.7)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">Доставка</text><text x="206.4" y="144.7" transform="rotate(337.5,206.4,144.7)" text-anchor="middle" dominant-baseline="central" font-size="30">🖼️</text><text x="186.7" y="97.3" transform="rotate(337.5,186.7,97.3)" text-anchor="middle" font-family="Arial, sans-serif" font-weight="700" font-size="13" fill="#fff" style="paint-order:stroke" stroke="#0a1324" stroke-width="3">NFT</text></g><circle cx="250" cy="250" r="26" fill="url(#lwHub)" stroke="#5c3a18" stroke-width="3"/><path d="M250,8 L234,42 L266,42 Z" fill="#ffd700" stroke="#a86f05" stroke-width="2" stroke-linejoin="round"/></svg>';
 var BOOST_LOOK = {
   doubleTap:{c:['#ffe066','#f2b705'], i:'<path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="#3a2c00" stroke="none"/>'},
   turboDry:{c:['#ff9a4d','#d9631c'], i:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'},
@@ -4006,15 +4011,17 @@ function renderBoosts() {
   }
   var adLotteryCooldownLeft = Math.max(0, 3600000 - (Date.now() - (state.lastAdLotterySpin||0)));
   var lm=maxUnlockedMult();
-  var prizes=[fmtXp(300*lm)+' 🪙', fmtXp(500*lm)+' 🪙', fmtXp(100*lm)+t(' рыб',' fish'), fmtXp(15*lm)+t(' соли',' salt'), fmtXp(15*lm)+t(' ножей',' knives'), t('грузовик 12 ч','truck 12 h'), t('⚡ +25 энергии','⚡ +25 energy'), t('🎣 удача 1 ч','🎣 luck 1 h'), t('🎟 ещё крутка','🎟 free spin')];
+  var prizes=[fmtXp(300*lm)+' 🪙', fmtXp(500*lm)+' 🪙', fmtXp(100*lm)+t(' рыб',' fish'), fmtXp(15*lm)+t(' соли',' salt'), fmtXp(15*lm)+t(' ножей',' knives'), t('грузовик 12 ч','truck 12 h'), t('⚡ +25 энергии','⚡ +25 energy'), t('🎣 удача 1 ч','🎣 luck 1 h'), t('🎫 бесплатная доставка','🎫 free delivery'), t('🖼 редкая NFT','🖼 rare NFT')];
   var prizeHtml=''; for (var pz=0;pz<prizes.length;pz++) prizeHtml+='<span>'+prizes[pz]+'</span>';
-  html += '<div class="bs-card bs-lottery"><div class="bs-row"><div class="bs-wheel">'+animPhase(LOTTERY_WHEEL_SVG,'bs-spinner',18000)+'</div>'
-    +'<div class="bs-inf"><b>'+t('Лотерея','Lottery')+'</b><span>'+t('Крути колесо — монеты, рыба, энергия или джекпот','Spin the wheel — coins, fish, energy or the jackpot')+'</span></div></div>'
+  html += '<div class="bs-card bs-lottery"><div class="bs-wheel">'+animPhase(LOTTERY_WHEEL_SVG,'bs-spinner-big',18000)+'</div>'
+    +'<div class="bs-inf" style="text-align:center"><b>'+t('Лотерея','Lottery')+'</b><span>'+t('Крути колесо — монеты, рыба, энергия или джекпот','Spin the wheel — coins, fish, energy or the jackpot')+'</span></div>'
     +'<div class="bs-prizes">'+prizeHtml+'<span class="jp">⭐ '+Math.floor(jackpotDisplay)+' '+t('джекпот','jackpot')+'</span></div>'
     +'<div class="bs-2btn">'
     +'<button class="btn bs-spin" onclick="buyBoost(\'lottery\')">'+(isPremiumActive()&&state.premiumFreeSpinDate!==getTodayDate()?t('💎 Крутить бесплатно','💎 Spin free'):t('Крутить · ⭐','Spin · ⭐')+maxUnlockedOrder())+'</button>'
     +'<button class="btn bs-ad" onclick="watchAdForLottery()" '+(adLotteryCooldownLeft>0?'disabled':'')+'><span id="lottery-ad-timer">'+(adLotteryCooldownLeft>0?fmtTime(Math.ceil(adLotteryCooldownLeft/1000)):'📺 '+t('за рекламу','via ad'))+'</span></button>'
-    +'</div></div>';
+    +'</div>'
+    +'<button class="btn bs-bulk" onclick="buyLotteryBulk()">💰 '+t('Оптом: 12 круток','Bulk: 12 spins')+' · ⭐'+(LOTTERY_BULK_PRICE_UNITS*maxUnlockedOrder())+'</button>'
+    +'</div>';
 
   // Смена погоды
   html += '<div class="bs-card"><div class="bs-sec"><b>🌤 '+t('Погода для всех','Weather for everyone')+'</b><span>⭐ '+scaledBoostPrice(1,1)+' '+t('за смену','per change')+'</span></div>'
@@ -4094,10 +4101,10 @@ function localizedPrizeLabel(prize) {
   if (prize.kind === 'salt') return '🧂 '+fmtCost(prize.amount)+t(' соли на склад',' salt to storage');
   if (prize.kind === 'knife') return '🔪 '+fmtCost(prize.amount)+t(' ножей на склад',' knives to storage');
   if (prize.kind === 'truck_ticket') return '🚛 '+t('Билет на аренду грузовика (12ч)','Truck rental ticket (12h)');
+  if (prize.kind === 'delivery_ticket') return '🎫 '+t('Билет бесплатного ускорения доставки','Free delivery speed-up ticket');
   if (prize.kind === 'boot') return '👢 '+t('Дырявый сапог... в следующий раз повезёт!','Leaky boot... better luck next time!');
   if (prize.kind === 'energy') return '⚡ +'+fmtCost(prize.amount)+t(' энергии',' energy');
   if (prize.kind === 'luck') return '🎣 '+t('Удачная рыбалка на ','Lucky fishing for ')+fmtCost(Math.round(prize.amount/60))+t(' ч',' h');
-  if (prize.kind === 'free_spin') return '🎟 '+t('Бесплатная крутка!','Free spin!');
   if (prize.kind === 'nft') return '🖼 '+t('Редкая NFT! Жди личного сообщения.','Rare NFT! Wait for a personal message.');
   return prize.label; // запасной вариант на случай нового/неизвестного типа приза
 }
@@ -4127,6 +4134,9 @@ function applyLotteryPrizeLocal(prize) {
     } else if (prize.kind === 'truck_ticket') {
       state.truckTickets = (state.truckTickets||0) + 1;
       showNotif(t('🎫 Выигран билет на аренду грузовика! Используй его на Рынке','🎫 Won a truck rental ticket! Use it at the Market'));
+    } else if (prize.kind === 'delivery_ticket') {
+      state.deliveryTickets = (state.deliveryTickets||0) + 1;
+      showNotif(t('🎫 Выигран билет бесплатного ускорения доставки! Используй его на Рынке','🎫 Won a free delivery speed-up ticket! Use it at the Market'));
     } else if (prize.kind === 'energy') {
       /* 11.11: +25 энергии, даже сверх бака — сервер прислал итог (energyNow) */
       if (typeof prize.energyNow === 'number') state.energy = prize.energyNow;
@@ -4378,6 +4388,114 @@ function buyBoost(id) {
       showNotif(t('Ошибка сервера: ','Server error: ')+data.error);
     } else { showNotif(t('Ошибка: нет ссылки на оплату','Error: no payment link')); }
   }).catch(function(e){ showNotif(t('Ошибка: ','Error: ')+e.message); });
+}
+
+// Оптовая покупка 12 круток лотереи за Stars (14.12.2026) — отдельный action на /invoice
+// (lottery_bulk), результат сервер решает сам и кладёт пачкой в pending_boosts/lottery_result
+// (см. apply_lottery_bulk_prizes в bot.py), как и одиночную платную крутку, только с полем bulk:true.
+function buyLotteryBulk() {
+  showNotif(t('⏳ Создаём счёт...','⏳ Creating invoice...'));
+  var userId = tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : 0;
+  fetch(BOT_API_URL+'/invoice', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'lottery_bulk',user_id:userId,init_data:tg&&tg.initData||''})
+  }).then(function(r){
+    return r.json().then(function(data){ return {ok:r.ok, status:r.status, data:data}; });
+  }).then(function(res){
+    if(!res.ok) { showNotif(t('Ошибка сервера (','Server error (')+res.status+'): '+(res.data&&res.data.error||t('неизвестная ошибка','unknown error'))); return; }
+    var data = res.data;
+    if(data.link && tg && tg.openInvoice) {
+      var invLink = data.link.replace('https://telegram.me/', 'https://t.me/');
+      try {
+        tg.openInvoice(invLink, function(status){
+          if(status==='paid') {
+            pollLotteryBulkResult();
+            if(currentTab==='boosts') renderBoosts();
+          }
+        });
+      } catch(err) {
+        showNotif(t('Ошибка: ','Error: ')+err.message);
+      }
+    } else if (data.error) {
+      showNotif(t('Ошибка сервера: ','Server error: ')+data.error);
+    } else { showNotif(t('Ошибка: нет ссылки на оплату','Error: no payment link')); }
+  }).catch(function(e){ showNotif(t('Ошибка: ','Error: ')+e.message); });
+}
+
+// Коротко опрашиваем Firebase — тот же pending_boosts/lottery_result, но теперь с полем
+// bulk:true и списком prizes[] (см. apply_lottery_bulk_prizes в bot.py).
+function pollLotteryBulkResult() {
+  if (!firebaseDB) return;
+  var pid = getPlayerId();
+  var attempts = 0;
+  var maxAttempts = 20; // оптовая запись чуть дольше одиночной (12 бросков + 1 запись)
+  var poll = function() {
+    attempts++;
+    firebaseDB.ref('pending_boosts/' + pid + '/lottery_result').once('value', function(snap) {
+      var result = snap.val();
+      if (result) {
+        firebaseDB.ref('pending_boosts/' + pid + '/lottery_result').remove();
+        if (result.bulk) displayServerLotteryBulk(result); else displayServerLotteryPrize(result);
+        return;
+      }
+      if (attempts < maxAttempts) setTimeout(poll, 500);
+      else showNotif(t('🎰 Результат придёт чуть позже — проверь уведомления','🎰 Result will arrive shortly — check notifications'));
+    });
+  };
+  poll();
+}
+
+// Показ результата оптовой покупки — сводка по типам призов (не 12 строк подряд),
+// каждый приз (и бонусные от "бесплатная крутка" внутри пачки) применяется локально
+// точно так же, как и при одиночной крутке (applyLotteryPrizeLocal).
+function displayServerLotteryBulk(result) {
+  if (!result || !result.prizes) return;
+  addQuestProgress('boost', 1);
+  addQuestProgress('lottery', 1);
+  var flat = [];
+  for (var ri=0; ri<result.prizes.length; ri++) {
+    flat.push(result.prizes[ri]);
+    if (result.prizes[ri].bonus) flat.push(result.prizes[ri].bonus);
+  }
+  var jackpotsWon = [];
+  var sums = {}; // kind -> {amount, count}
+  for (var fi=0; fi<flat.length; fi++) {
+    var p = flat[fi];
+    if (p.kind === 'jackpot') { jackpotsWon.push(p); continue; }
+    applyLotteryPrizeLocal(p);
+    if (!sums[p.kind]) sums[p.kind] = {amount:0, count:0};
+    sums[p.kind].amount += (p.amount||0);
+    sums[p.kind].count += 1;
+  }
+  var lines = [];
+  if (sums.coins) lines.push('🪙 '+fmtCost(sums.coins.amount)+t(' монет',' coins'));
+  if (sums.fish) lines.push('🐟 '+fmtCost(sums.fish.amount)+t(' рыб на склад',' fish to storage'));
+  if (sums.salt) lines.push('🧂 '+fmtCost(sums.salt.amount)+t(' соли на склад',' salt to storage'));
+  if (sums.knife) lines.push('🔪 '+fmtCost(sums.knife.amount)+t(' ножей на склад',' knives to storage'));
+  if (sums.energy) lines.push('⚡ +'+fmtCost(sums.energy.amount)+t(' энергии',' energy'));
+  if (sums.luck) lines.push('🎣 '+t('Удачная рыбалка: ','Lucky fishing: ')+fmtCost(Math.round(sums.luck.amount/60))+t(' ч',' h'));
+  if (sums.truck_ticket) lines.push('🚛 '+t('Билет на грузовик','Truck ticket')+' ×'+sums.truck_ticket.count);
+  if (sums.delivery_ticket) lines.push('🎫 '+t('Билет ускорения доставки','Delivery speed-up ticket')+' ×'+sums.delivery_ticket.count);
+  if (sums.boot) lines.push('👢 '+t('Пусто','Empty')+' ×'+sums.boot.count);
+  if (sums.nft) lines.push('🖼 '+t('Редкая NFT!','Rare NFT!')+' ×'+sums.nft.count);
+  for (var ji=0; ji<jackpotsWon.length; ji++) {
+    window._jackpotCache = 50;
+    lines.unshift('⭐ '+t('ДЖЕКПОТ ','JACKPOT ')+jackpotsWon[ji].amount+' Stars');
+  }
+  showLotteryResult(t('🎰 Оптом ×','Bulk ×')+result.count, lines.join('<br>'), jackpotsWon.length ? '#FFD700' : '#b794f6', jackpotsWon.length>0);
+  showNotif(t('🎰 Оптовая крутка ×','Bulk spin ×')+result.count+t(': готово','done')+(jackpotsWon.length ? ' — ⭐ ДЖЕКПОТ!' : ''));
+  updateUI(); save(true);
+  if (tg&&tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  if (firebaseDB) {
+    firebaseDB.ref('jackpot/amount').once('value', function(snap) {
+      var v = snap.val();
+      window._jackpotCache = (v && v>=50 && v<=1000) ? v : 50;
+      if (currentTab==='boosts') renderBoosts();
+    });
+  } else if (currentTab==='boosts') {
+    renderBoosts();
+  }
 }
 
 // После платной крутки лотереи — коротко опрашиваем Firebase, пока сервер (webhook
@@ -7860,6 +7978,10 @@ function applyActionsResult(res, sentAt, batch) {
     if (typeof res.truckTickets === 'number') state.truckTickets = res.truckTickets;
     if (typeof res.truckRentalUntil === 'number') state.boosts.truckRental = res.truckRentalUntil;
   }
+  // Билет бесплатного ускорения доставки — тот же приём, отдельный таймер гонки.
+  if (!(window._lastDeliveryTicketUseAt && sentAt < window._lastDeliveryTicketUseAt)) {
+    if (typeof res.deliveryTickets === 'number') state.deliveryTickets = res.deliveryTickets;
+  }
   if (Array.isArray(res.deposits)) {
     // Сервер сам закрывает созревшие вклады при КАЖДОМ /actions — просто синхронизируем
     // список. Явное закрытие (close_deposit) показывает своё уведомление сразу при вызове,
@@ -8590,6 +8712,21 @@ function useTruckTicket() {
   updateUI(); save(); renderMarket();
   if (tg&&tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
 }
+// Билет бесплатного ускорения доставки (14.12.2026, приз лотереи) — та же механика, что платная
+// кнопка 🚀 (activateBoost('instantDelivery')), просто без оплаты Stars. Деньги за рыбу уже в
+// эскроу с момента продажи — ускорение лишь пропускает ожидание клиентского таймера.
+function useDeliveryTicket() {
+  if ((state.deliveryTickets||0) <= 0) return;
+  state.deliveryTickets--;
+  // Билеты считает сервер (use_delivery_ticket в bot.py) — локально показываем сразу,
+  // а ответ /actions (applyActionsResult) выровняет по серверу.
+  window._lastDeliveryTicketUseAt = Date.now();
+  queueAction({type:'use_delivery_ticket'});
+  flushActions();
+  activateBoost('instantDelivery');
+  updateUI(); save(); renderMarket();
+  if (tg&&tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+}
 // 21.10.2026 (игрок нашёл): выбрал 15 рыб на мопеде, переключился на велосипед (5 мест) — и уехало 15,
 // быстрее и с износом велосипеда. Выбранное и заказ соли/ножей урезаем под вместимость транспорта.
 function clampSelectionToCapacity(tr) {
@@ -8733,7 +8870,7 @@ function resetGame() {
       driverTransport:null,selectedDriverFish:null,selectedDriverDried:false,selectedDriverFilet:false,selectedDriverItems:[],driverSaltOrder:0,driverKnifeOrder:0,
       drying:[],driedFish:[],
       boosts:{doubleTap:0, turboDry:false, luckyRod:0, turboSpeed:0, turboPack:false, truckRental:0, fridge:0},
-      truckTickets:0,
+      truckTickets:0, deliveryTickets:0,
       premiumUntil:0, premiumFreeSpinDate:0, premiumFreeRepairDate:0,
       energy:100, lastEnergyUpdate:Date.now(), lastAdEnergyRefill:0, lastAdLotterySpin:0, fishSinceEnergySpend:0,
       quests:[], questsDate:0, questProgress:{},
@@ -8941,6 +9078,7 @@ function applyState(s) {
   state.driedFish         = s.driedFish || [];
   state.boosts            = s.boosts    || {doubleTap:0,turboDry:false,luckyRod:0,turboSpeed:0,truckRental:0};
     state.truckTickets       = s.truckTickets || 0;
+    state.deliveryTickets    = s.deliveryTickets || 0;
     state.premiumFreeSpinDate = s.premiumFreeSpinDate || 0;
     state.premiumFreeRepairDate = s.premiumFreeRepairDate || 0;
     state.energy = (typeof s.energy==="number") ? s.energy : 100;
