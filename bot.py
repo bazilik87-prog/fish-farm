@@ -6902,7 +6902,7 @@ def pick_lottery_prize(mult, jackpot, include_jackpot=True, allow_nft=True):
         # с момента продажи, билет просто пропускает ожидание таймера на клиенте).
         {'kind': 'energy', 'amount': LOTTERY_ENERGY_PRIZE, 'label': f'⚡ +{LOTTERY_ENERGY_PRIZE} энергии', 'weight': 10},
         {'kind': 'luck', 'amount': LOTTERY_LUCK_MIN, 'label': f'🎣 Удачная рыбалка на {LOTTERY_LUCK_MIN} мин', 'weight': 6},
-        {'kind': 'delivery_ticket', 'amount': 1, 'label': '🎫 Билет бесплатного ускорения доставки', 'weight': 4},
+        {'kind': 'delivery_ticket', 'amount': 1, 'label': '🎫 Билет быстрой доставки', 'weight': 4},
         {'kind': 'boot', 'amount': 0, 'label': '👢 Дырявый сапог... в следующий раз повезёт!', 'weight': 10.65},
     ]
     if allow_nft:

@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-14.7">
+<meta name="ff-build" content="2026-12-15.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -389,6 +389,7 @@ body{background:#0a0f1e !important}
 .bs-ad{background:#1a2540 !important;border:1px solid #2a3a5c}
 .bs-lottery{background:linear-gradient(140deg,#1e1038,#341a66);border-color:#6d43e0}
 .bs-wheel{display:flex;justify-content:center;margin-bottom:8px;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))}
+.bs-wheel svg{width:min(78vw,320px);height:auto}
 .bs-spinner-big{transform-origin:250px 250px;animation:dlspin 18s linear infinite}
 .bs-spinner{transform-origin:48px 48px;animation:dlspin 18s linear infinite}
 .bs-prizes{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
@@ -4011,7 +4012,7 @@ function renderBoosts() {
   }
   var adLotteryCooldownLeft = Math.max(0, 3600000 - (Date.now() - (state.lastAdLotterySpin||0)));
   var lm=maxUnlockedMult();
-  var prizes=[fmtXp(300*lm)+' 🪙', fmtXp(500*lm)+' 🪙', fmtXp(100*lm)+t(' рыб',' fish'), fmtXp(15*lm)+t(' соли',' salt'), fmtXp(15*lm)+t(' ножей',' knives'), t('грузовик 12 ч','truck 12 h'), t('⚡ +25 энергии','⚡ +25 energy'), t('🎣 удача 1 ч','🎣 luck 1 h'), t('🎫 бесплатная доставка','🎫 free delivery'), t('🖼 редкая NFT','🖼 rare NFT')];
+  var prizes=[fmtXp(300*lm)+' 🪙', fmtXp(500*lm)+' 🪙', fmtXp(100*lm)+t(' рыб',' fish'), fmtXp(15*lm)+t(' соли',' salt'), fmtXp(15*lm)+t(' ножей',' knives'), t('грузовик 12 ч','truck 12 h'), t('⚡ +25 энергии','⚡ +25 energy'), t('🎣 удача 1 ч','🎣 luck 1 h'), t('🎫 быстрая доставка','🎫 fast delivery'), t('🖼 редкая NFT','🖼 rare NFT')];
   var prizeHtml=''; for (var pz=0;pz<prizes.length;pz++) prizeHtml+='<span>'+prizes[pz]+'</span>';
   html += '<div class="bs-card bs-lottery"><div class="bs-wheel">'+animPhase(LOTTERY_WHEEL_SVG,'bs-spinner-big',18000)+'</div>'
     +'<div class="bs-inf" style="text-align:center"><b>'+t('Лотерея','Lottery')+'</b><span>'+t('Крути колесо — монеты, рыба, энергия или джекпот','Spin the wheel — coins, fish, energy or the jackpot')+'</span></div>'
@@ -4101,7 +4102,7 @@ function localizedPrizeLabel(prize) {
   if (prize.kind === 'salt') return '🧂 '+fmtCost(prize.amount)+t(' соли на склад',' salt to storage');
   if (prize.kind === 'knife') return '🔪 '+fmtCost(prize.amount)+t(' ножей на склад',' knives to storage');
   if (prize.kind === 'truck_ticket') return '🚛 '+t('Билет на аренду грузовика (12ч)','Truck rental ticket (12h)');
-  if (prize.kind === 'delivery_ticket') return '🎫 '+t('Билет бесплатного ускорения доставки','Free delivery speed-up ticket');
+  if (prize.kind === 'delivery_ticket') return '🎫 '+t('Билет быстрой доставки','Fast delivery ticket');
   if (prize.kind === 'boot') return '👢 '+t('Дырявый сапог... в следующий раз повезёт!','Leaky boot... better luck next time!');
   if (prize.kind === 'energy') return '⚡ +'+fmtCost(prize.amount)+t(' энергии',' energy');
   if (prize.kind === 'luck') return '🎣 '+t('Удачная рыбалка на ','Lucky fishing for ')+fmtCost(Math.round(prize.amount/60))+t(' ч',' h');
@@ -4136,7 +4137,7 @@ function applyLotteryPrizeLocal(prize) {
       showNotif(t('🎫 Выигран билет на аренду грузовика! Используй его на Рынке','🎫 Won a truck rental ticket! Use it at the Market'));
     } else if (prize.kind === 'delivery_ticket') {
       state.deliveryTickets = (state.deliveryTickets||0) + 1;
-      showNotif(t('🎫 Выигран билет бесплатного ускорения доставки! Используй его на Рынке','🎫 Won a free delivery speed-up ticket! Use it at the Market'));
+      showNotif(t('🎫 Выигран билет быстрой доставки! Используй его на Рынке','🎫 Won a fast delivery ticket! Use it at the Market'));
     } else if (prize.kind === 'energy') {
       /* 11.11: +25 энергии, даже сверх бака — сервер прислал итог (energyNow) */
       if (typeof prize.energyNow === 'number') state.energy = prize.energyNow;
@@ -4476,7 +4477,7 @@ function displayServerLotteryBulk(result) {
   if (sums.energy) lines.push('⚡ +'+fmtCost(sums.energy.amount)+t(' энергии',' energy'));
   if (sums.luck) lines.push('🎣 '+t('Удачная рыбалка: ','Lucky fishing: ')+fmtCost(Math.round(sums.luck.amount/60))+t(' ч',' h'));
   if (sums.truck_ticket) lines.push('🚛 '+t('Билет на грузовик','Truck ticket')+' ×'+sums.truck_ticket.count);
-  if (sums.delivery_ticket) lines.push('🎫 '+t('Билет ускорения доставки','Delivery speed-up ticket')+' ×'+sums.delivery_ticket.count);
+  if (sums.delivery_ticket) lines.push('🎫 '+t('Билет быстрой доставки','Fast delivery ticket')+' ×'+sums.delivery_ticket.count);
   if (sums.boot) lines.push('👢 '+t('Пусто','Empty')+' ×'+sums.boot.count);
   if (sums.nft) lines.push('🖼 '+t('Редкая NFT!','Rare NFT!')+' ×'+sums.nft.count);
   for (var ji=0; ji<jackpotsWon.length; ji++) {
