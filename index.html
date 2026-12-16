@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-15.2">
+<meta name="ff-build" content="2026-12-16.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -2333,7 +2333,7 @@ var MORE_ICONS = {
   boosts:'<path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor" stroke="none"/>',
   leaders:'<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4M8 21h8M9 17h6"/>',
   clan:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
-  events:'<path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z" fill="currentColor" stroke="none"/>',
+  badges:'<circle cx="12" cy="8" r="5"/><path d="M8.5 12.5L7 22l5-3 5 3-1.5-9.5"/>',
   bank:'<path d="M3 10l9-6 9 6"/><path d="M5 10v8M12 10v8M19 10v8M3 20h18"/>',
   upgrades:'<path d="M12 19V5M5 12l7-7 7 7"/>',
   settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'
@@ -2343,7 +2343,7 @@ var MORE_COLORS = {
   market:['#4f7dff','#2b4fd1','#eef3ff'],   daily:['#ffd46b','#f0a91f','#3a2400'],
   quests:['#5b8bff','#2a55c0','#effff3'],   boosts:['#ffe066','#f2b705','#3a2c00'],
   leaders:['#f5c14e','#c98a12','#3a2400'],  clan:['#ff6b6b','#c93838','#fff0ee'],
-  events:['#ffa94d','#e0701f','#fff3e0'],   bank:['#5b9dff','#2a62c8','#effff8'],
+  badges:['#ffd76b','#c98b1f','#3a2400'],   bank:['#5b9dff','#2a62c8','#effff8'],
   upgrades:['#a77bff','#6d43e0','#f6eeff'], settings:['#9aa7ba','#5d6b80','#f2f6fb']
 };
 function renderMore() {
@@ -2358,7 +2358,7 @@ function renderMore() {
     {k:'boosts',   title:t('Бустеры','Boosters'), sub:t('лотерея, погода','lottery, weather'), go:"moreGo('boosts')"},
     {k:'leaders',  title:t('Лидеры','Leaders'),   sub:t('топ рыбаков','top anglers'),        go:"moreGo('leaders')"},
     {k:'clan',     title:t('Клан','Clan'),        sub:(myClan ? t('твой клан','your clan') : t('вступи или создай','join or create')), go:"moreGo('clan')"},
-    {k:'events',   title:t('Ивенты','Events'),    sub:t('Большая рыбалка','Big Fishing'),    go:"showBigFishingInfo()"},
+    {k:'badges',   title:t('Мои значки','My badges'), sub:t('достижения','achievements'),    go:"showTab('settings');showBadges();"},
     {k:'bank',     title:t('Банк','Bank'),        sub:t('вывод в USDT','withdraw USDT'),     go:"moreGo('bank')"},
     {k:'upgrades', title:t('Апгрейды','Upgrades'),sub:t('снасти','gear'),                    go:"moreGo('upgrades')"},
     {k:'settings', title:t('Настройки','Settings'),sub:t('профиль, язык','profile, language'), go:"moreGo('settings')"}
