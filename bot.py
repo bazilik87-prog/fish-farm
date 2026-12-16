@@ -6990,14 +6990,19 @@ def lottery_nft_of(prize):
     return None
 
 
-async def handle_lottery_nft_win(pid, username, user_id, now_ms):
+async def handle_lottery_nft_win(pid, username, user_id, now_ms, idx=None):
     """Выпала NFT в лотерее (kind='nft') — кладём в ту же очередь, что и NFT за значки
     (badges/{pid}/named/lottery_nft/{ts}, nft:'pending' выставляется самим
     award_named_badge), подхватывается существующими /nftqueue и /nftmint без доп. правок.
     Личное сообщение игроку не шлём отдельно — приз уже виден в результате крутки
-    (label), только короткое уведомление вам, чтобы не забыть почеканить."""
+    (label), только короткое уведомление вам, чтобы не забыть почеканить.
+    idx — порядковый номер приза внутри ОДНОЙ оптовой покупки (apply_lottery_bulk_prizes
+    зовёт это несколько раз с одним и тем же now_ms): без него две NFT в одной оптовой
+    покупке получали одинаковый occurrence_key и award_named_badge тихо отбрасывал вторую
+    как "уже выдана" (потеря NFT, повод — @mmmss567 16.12, 2 уведомления админу вместо 1 медали)."""
+    key = str(now_ms) if idx is None else f"{now_ms}_{idx}"
     try:
-        await award_named_badge(pid, 'lottery_nft', str(now_ms), {}, now_ms)
+        await award_named_badge(pid, 'lottery_nft', key, {}, now_ms)
     except Exception as e:
         print(f"[lottery] nft prize {pid}: {e}")
     if ADMIN_ID:
@@ -7269,7 +7274,7 @@ async def apply_lottery_bulk_prizes(pid, mult, jackpot, username='Игрок', v
         except Exception:
             pass
 
-        for prize in all_prizes:
+        for prize_idx, prize in enumerate(all_prizes):
             jp_won = lottery_jackpot_of(prize)
             if jp_won:
                 # пул уже сброшен в claim_jackpot_prize (внутри roll_lottery_prize)
@@ -7291,7 +7296,7 @@ async def apply_lottery_bulk_prizes(pid, mult, jackpot, username='Игрок', v
                             continue
                         break
             if lottery_nft_of(prize):
-                await handle_lottery_nft_win(pid, username, _uid_of(None, pid), now_ms)
+                await handle_lottery_nft_win(pid, username, _uid_of(None, pid), now_ms, prize_idx)
 
 
 async def get_market_prices():
@@ -10405,6 +10410,35 @@ async def nftqueue_command(message: types.Message):
             types.BufferedInputFile(text.encode('utf-8'), filename='nftqueue.txt'))
     else:
         await message.answer(text)
+
+
+@dp.message(Command('grantnft'))
+async def grantnft_command(message: types.Message):
+    """Ручная компенсация потерянной NFT 'Счастливый билет' — на случай, когда оптовая
+    крутка выдавала её дважды в одной покупке (баг до 16.12: обе получали одинаковый
+    occurrence_key, и award_named_badge тихо отбрасывал вторую — исправлено в
+    apply_lottery_bulk_prizes, этой командой закрываем уже случившиеся потери задним числом)."""
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = (message.text or '').split()
+    if len(parts) < 2 or not parts[1].lstrip('@').isdigit():
+        await message.answer("Использование: /grantnft ID [кол-во=1]")
+        return
+    uid = parts[1].lstrip('@')
+    n = 1
+    if len(parts) >= 3:
+        try:
+            n = max(1, int(parts[2]))
+        except Exception:
+            n = 1
+    pid = f"tg_{uid}"
+    now_ms = int(time_module.time() * 1000)
+    added = 0
+    for i in range(n):
+        r = await award_named_badge(pid, 'lottery_nft', f"manual_{now_ms}_{i}", {}, now_ms)
+        if r:
+            added += 1
+    await message.answer(f"Добавлено {added} из {n} NFT «Счастливый билет» игроку {uid}. Проверь /nftqueue.")
 
 
 NFT_IMG_BASE = "https://bazilik87-prog.github.io/fish-farm/img/badges_nft/"  # 2000×2000-версии (16.11)
