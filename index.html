@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-16.1">
+<meta name="ff-build" content="2026-12-17.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -8291,6 +8291,7 @@ function buyUpgrade(id) {
   var u=null; for (var i=0;i<UPGRADES.length;i++) if(UPGRADES[i].id===id) u=UPGRADES[i];
   if (!u||u.bought>=u.max) return;
   var cost=upgCost(u,u.bought); if (state.coins<cost) return;
+  if (!confirm(t('Улучшить «'+upgName(id)+'» за '+fmtXp(cost)+' монет?','Upgrade "'+upgName(id)+'" for '+fmtXp(cost)+' coins?'))) return;
   state.coins=Math.round((state.coins-cost)*100)/100; u.bought++;
   setUpgLevel(id, u.bought); // сохраняем именно в текущую локацию
   queueAction({type:'buy_upgrade', loc: state.currentLoc, upg: id});
