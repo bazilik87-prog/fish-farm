@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-17.1">
+<meta name="ff-build" content="2026-12-18.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -9062,13 +9062,33 @@ function loadFromFirebase(callback0) {
   }, function() { callback(); });
 }
 
+// unlockedFish — чисто клиентское поле (сервер его не проверяет), пишется в Firebase с
+// debounce 2с; при загрузке applyState может подставить более старую копию, если сравнение
+// lastSeen (которым управляет только сервер и который почти всегда "новее") выбрало
+// Firebase поверх localStorage — уже открытый вид тогда тихо "закрывался" обратно
+// (@eltonic/Гиппо, 18.12). Merge вместо замены гарантирует, что открытый вид не исчезнет,
+// какая бы копия ни считалась главной.
+function mergeUnlockedFish(a, b) {
+  a = a || {}; b = b || {};
+  var locs = {}, loc; for (loc in a) locs[loc] = 1; for (loc in b) locs[loc] = 1;
+  var out = {};
+  for (loc in locs) {
+    var seen = {}, merged = [], arrs = [a[loc]||[], b[loc]||[]];
+    for (var i=0;i<arrs.length;i++) for (var j=0;j<arrs[i].length;j++) {
+      var name = arrs[i][j];
+      if (!seen[name]) { seen[name]=1; merged.push(name); }
+    }
+    out[loc] = merged;
+  }
+  return out;
+}
 function applyState(s) {
   s = migrate(s);
   state.coins  = s.coins  || 0;
   state.caught = s.caught || 0;
   state.currentLoc        = s.loc   || 'pond';
   state.unlockedLocs      = s.ulocs || ['pond'];
-  state.unlockedFish      = s.ufish || {pond:['Карась']};
+  state.unlockedFish      = mergeUnlockedFish(state.unlockedFish, s.ufish || {pond:['Карась']});
   state.caughtFish        = s.cfish || {};
   state.liveFish          = s.live  || [];
   state.transport         = s.transport || 'bike';

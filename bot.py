@@ -10441,6 +10441,45 @@ async def grantnft_command(message: types.Message):
     await message.answer(f"Добавлено {added} из {n} NFT «Счастливый билет» игроку {uid}. Проверь /nftqueue.")
 
 
+@dp.message(Command('unlockfish'))
+async def unlockfish_command(message: types.Message):
+    """Вручную открывает вид рыбы в saves/{pid}/ufish/{loc} — unlockedFish считается и
+    хранится только клиентом (открывается при пересечении балансом fish.need), сервер его
+    не трогает и не проверяет. Из-за гонки в сохранении (debounce 2с + сравнение lastSeen
+    при загрузке — lastSeen пишет только сервер и почти всегда "новее") уже открытый вид
+    может откатиться обратно к старой копии без него (@eltonic/Гиппо, 18.12). Правка от
+    18.12 в index.html делает merge вместо замены при загрузке — чтобы впредь такое не
+    повторялось, но уже потерянную запись чинит только эта команда."""
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = (message.text or '').split(maxsplit=3)
+    if len(parts) < 4 or not parts[1].lstrip('@').isdigit():
+        await message.answer("Использование: /unlockfish ID локация Название_рыбы\nНапример: /unlockfish 770942071 river Гиппо")
+        return
+    uid = parts[1].lstrip('@')
+    loc = parts[2]
+    fish_name = parts[3]
+    pid = f"tg_{uid}"
+    import aiohttp
+    try:
+        url = f"https://fishfarm-3a4f8-default-rtdb.firebaseio.com/saves/{pid}/ufish/{loc}.json{FB_AUTH}"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as resp:
+                current = await resp.json()
+            current = current if isinstance(current, list) else []
+            if fish_name in current:
+                await message.answer(f"Уже открыто: «{fish_name}» в «{loc}» у {uid}.")
+                return
+            current.append(fish_name)
+            async with session.put(url, json=current) as resp2:
+                if resp2.status != 200:
+                    await message.answer(f"❌ Не удалось записать (status {resp2.status}).")
+                    return
+        await message.answer(f"✅ «{fish_name}» открыт(а) в локации «{loc}» игроку {uid}.")
+    except Exception as e:
+        await message.answer(f"❌ Ошибка: {e}")
+
+
 NFT_IMG_BASE = "https://bazilik87-prog.github.io/fish-farm/img/badges_nft/"  # 2000×2000-версии (16.11)
 
 # Базовое название/описание серии (RU, EN; без уровня) — для чеканки NFT. С 16.11 (решение
