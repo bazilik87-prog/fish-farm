@@ -8370,6 +8370,11 @@ async def process_actions(request):
     # Отдаём ufish в каждом ответе /actions — игра сверяет его как ulocs (syncUnlockedLocs), минуя
     # этот race целиком.
     ufish = sv.get('ufish') or {}
+    # boosts (активные бустеры — холодильник/заморозка/удачная рыбалка/турбо/аренда грузовика) —
+    # та же уязвимость, что и ufish выше, только тут деньги реальные (большинство куплено за ⭐).
+    # Отдаём как есть, клиент сам берёт максимум по каждому таймеру (syncBoosts) — никогда не
+    # откатывает уже купленный буст назад, какая бы копия ни оказалась "новее".
+    boosts = sv.get('boosts') or {}
     is_prem = await is_premium(real_user_id)
     try:
         async with aiohttp.ClientSession() as session:
@@ -9723,6 +9728,7 @@ async def process_actions(request):
         'rare': rare_fish_public(now_ms),
         'ulocs': list(ulocs),  # 26.10: игра сверяет открытые локации (см. applyActionsResult)
         'ufish': ufish,  # 18.12: тот же принцип для открытых видов рыб (см. syncUnlockedFish)
+        'boosts': boosts,  # 18.12: тот же принцип для активных бустеров (см. syncBoosts)
         'unlockedTransports': unlocked_transports,  # 18.11: тот же принцип для транспорта — раньше
         # отдавался клиенту только ПРИ ПОКУПКЕ (transport_changed), и если локальная копия клиента
         # расходилась с сервером (например, старое сохранение/сбой синка) — купленные транспорты
