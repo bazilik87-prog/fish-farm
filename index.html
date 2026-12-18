@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-18.1">
+<meta name="ff-build" content="2026-12-18.2">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -7959,6 +7959,7 @@ function applyActionsResult(res, sentAt, batch) {
   if (res.upgLevels) state.upgLevels = res.upgLevels;
   if (res.rare) applyRareFromServer(res.rare);
   if (Array.isArray(res.ulocs) && res.ulocs.length && !(window._lastUnlockAt && sentAt < window._lastUnlockAt)) syncUnlockedLocs(res.ulocs);
+  if (res.ufish && typeof res.ufish === 'object') syncUnlockedFish(res.ufish);
   if (Array.isArray(res.unlockedTransports) && res.unlockedTransports.length && !(window._lastTransportBuyAt && sentAt < window._lastTransportBuyAt)) syncUnlockedTransports(res.unlockedTransports);
   if (typeof res.energy === 'number') state.energy = res.energy;
   /* Серия ежедневного бонуса — серверная (с 04.11 приходит в каждом ответе). Ответ на запрос, ушедший ДО
@@ -8806,6 +8807,20 @@ function syncUnlockedTransports(serverTransports) {
   state.unlockedTransports = serverTransports.slice();
   if (state.unlockedTransports.indexOf(state.transport) < 0) state.transport = 'bike';
   if (currentTab === 'market') renderMarket();
+}
+// Открытые виды рыб (unlockedFish) раньше жили только в связке localStorage/Firebase с
+// debounce+lastSeen (см. mergeUnlockedFish) — ручная правка в Firebase сама по себе не
+// долетала до устройства, если локальная копия выигрывала сравнение lastSeen (@eltonic/
+// Гиппо, 18.12). /actions теперь отдаёт ufish в каждом ответе — сверяем его так же, как
+// ulocs/unlockedTransports, уже без оглядки на этот race. Только merge (никогда не теряем
+// локально открытое) — на случай, если на сервере отстаёт только часть локаций.
+function syncUnlockedFish(serverUfish) {
+  var merged = mergeUnlockedFish(state.unlockedFish, serverUfish);
+  var changed = false;
+  for (var loc in merged) if ((merged[loc]||[]).length !== (state.unlockedFish[loc]||[]).length) changed = true;
+  if (!changed) return;
+  state.unlockedFish = merged;
+  save();
 }
 function unlockLoc(id) {
   var loc=getLoc(id); if (!loc||loc.unlocked||state.coins<loc.cost) return;

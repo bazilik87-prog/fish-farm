@@ -8361,6 +8361,15 @@ async def process_actions(request):
     # откатился, потому что upgLevels писался абсолютным значением без учёта параллельных
     # запросов, в отличие от coins/energy, которые уже были защищены).
     ulocs = sv.get('ulocs') or ['pond']
+    # unlockedFish (ufish) — какие виды рыб открыты в каждой локации — исторически считался и
+    # хранился ТОЛЬКО клиентом (сервер не проверял), синкался в Firebase с debounce 2с и при
+    # загрузке сравнивался по lastSeen; так как клиент пишет свой lastSeen локально на КАЖДОЕ
+    # сохранение (почти всегда "новее" Firebase, где lastSeen обновляет только сервер), ручная
+    # правка в Firebase (/unlockfish) сама по себе не долетала до устройства игрока — локальная
+    # копия просто побеждала в сравнении и Firebase не подставлялся вовсе (@eltonic/Гиппо, 18.12).
+    # Отдаём ufish в каждом ответе /actions — игра сверяет его как ulocs (syncUnlockedLocs), минуя
+    # этот race целиком.
+    ufish = sv.get('ufish') or {}
     is_prem = await is_premium(real_user_id)
     try:
         async with aiohttp.ClientSession() as session:
@@ -9713,6 +9722,7 @@ async def process_actions(request):
         'claimed': claim_result,
         'rare': rare_fish_public(now_ms),
         'ulocs': list(ulocs),  # 26.10: игра сверяет открытые локации (см. applyActionsResult)
+        'ufish': ufish,  # 18.12: тот же принцип для открытых видов рыб (см. syncUnlockedFish)
         'unlockedTransports': unlocked_transports,  # 18.11: тот же принцип для транспорта — раньше
         # отдавался клиенту только ПРИ ПОКУПКЕ (transport_changed), и если локальная копия клиента
         # расходилась с сервером (например, старое сохранение/сбой синка) — купленные транспорты
