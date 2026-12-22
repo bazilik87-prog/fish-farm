@@ -10200,6 +10200,34 @@ async def revokebadge_command(message: types.Message):
         await message.answer(f"❌ Ошибка: {e}")
 
 
+@dp.message(Command('badgeraw'))
+async def badgeraw_command(message: types.Message):
+    """Диагностика: сырые данные одного значка одного игрока — /badgeraw ID значок.
+    Нужна была разово (22.12), чтобы понять, почему «Везунчик» (jackpot) не попадал
+    ни в /nftqueue (ждёт 'pending'), ни в /nftbackfill (ждёт отсутствие ключа) — то есть
+    там лежит что-то третье в поле nft, что обе команды молча пропускают."""
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = (message.text or '').split()
+    if len(parts) < 3 or not parts[1].lstrip('@').isdigit():
+        await message.answer("Использование: /badgeraw ID значок\nНапример: /badgeraw 1864536807 jackpot")
+        return
+    uid = parts[1].lstrip('@')
+    badge_id = parts[2].lower()
+    pid = f"tg_{uid}"
+    import aiohttp
+    import json as json_module
+    base = "https://fishfarm-3a4f8-default-rtdb.firebaseio.com"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(f"{base}/badges/{pid}/{badge_id}.json{FB_AUTH}") as r:
+                data = await r.json()
+    except Exception as e:
+        await message.answer(f"❌ Ошибка: {e}")
+        return
+    await message.answer(f"badges/{pid}/{badge_id}:\n<pre>{json_module.dumps(data, ensure_ascii=False, indent=2)}</pre>", parse_mode="HTML")
+
+
 @dp.message(Command('badgeholders'))
 async def badgeholders_command(message: types.Message):
     """Кто уже получил конкретный значок (и на каком уровне) — /badgeholders deposit.
