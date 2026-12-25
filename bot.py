@@ -638,6 +638,9 @@ PREMIUM_AUTO_MULT = 1.25
 # засчитывается. Используется только в process_actions (a_type == 'catch'), ID числовые
 # и постоянные — юзернейм для этого не годится, он может смениться.
 UNLIMITED_ENERGY_USER_IDS = set()  # @mapitom убран 25.12 (решение Саши) — энергия теперь как у всех
+# 25.12: список больше не жёстко в коде — управляется командой /unlimitedenergy (см. ниже),
+# сам список хранится в config/unlimited_energy_ids и подгружается в это множество при
+# старте бота (unlimited_energy_load) и при каждом изменении командой.
 MISC_BUFFER_PER_MIN = 200   # запас на доставку/лотерею/квесты/ежедневный бонус, * множитель локации
 
 # Максимальная цена самой редкой/дорогой рыбы в каждой локации (BASE_PRICES из index.html) —
@@ -11695,6 +11698,60 @@ async def reset_tournament_player_command(message: types.Message):
         await message.answer(f"❌ Ошибка: {e}")
 
 
+@dp.message(Command('unlimitedenergy'))
+async def unlimitedenergy_command(message: types.Message):
+    """Включает/выключает безлимитную энергию игроку (тапы никогда не тратят энергию,
+    регенерация по времени идёт как обычно) — /unlimitedenergy on|off @username|ID.
+    Список хранится в config/unlimited_energy_ids (переживает рестарт бота, см.
+    unlimited_energy_load), текущее множество в памяти (UNLIMITED_ENERGY_USER_IDS)
+    обновляется сразу же, без ожидания следующего старта."""
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.strip().split()
+    if len(parts) < 3 or parts[1].lower() not in ('on', 'off'):
+        current = ', '.join(str(u) for u in sorted(UNLIMITED_ENERGY_USER_IDS)) or '—'
+        await message.answer(
+            "Использование:\n<code>/unlimitedenergy on @username</code>\n<code>/unlimitedenergy off 123456789</code>\n\n"
+            f"Сейчас безлимитная энергия у: {current}",
+            parse_mode="HTML"
+        )
+        return
+    turn_on = parts[1].lower() == 'on'
+    arg = parts[2].lstrip('@')
+    import aiohttp
+    base = "https://fishfarm-3a4f8-default-rtdb.firebaseio.com"
+    try:
+        user_id = None
+        if arg.isdigit():
+            user_id = arg
+        else:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"{base}/leaderboard.json{FB_AUTH}") as resp:
+                    data = await resp.json()
+            if data:
+                for v in data.values():
+                    if str(v.get('username', '')).lower() == arg.lower():
+                        user_id = str(v.get('userId'))
+                        break
+        if not user_id:
+            await message.answer(f"❌ Игрок {arg} не найден (ищем по username в leaderboard — если это ID, пришли числом).")
+            return
+
+        url = f"{base}/config/unlimited_energy_ids/{user_id}.json{FB_AUTH}"
+        async with aiohttp.ClientSession() as session:
+            if turn_on:
+                await session.put(url, json=True)
+            else:
+                await session.delete(url)
+        if turn_on:
+            UNLIMITED_ENERGY_USER_IDS.add(int(user_id))
+        else:
+            UNLIMITED_ENERGY_USER_IDS.discard(int(user_id))
+        await message.answer(f"✅ Безлимитная энергия для {user_id}: {'включена' if turn_on else 'выключена'}.")
+    except Exception as e:
+        await message.answer(f"❌ Ошибка: {e}")
+
+
 @dp.message(Command('addenergy'))
 async def addenergy_command(message: types.Message):
     """
@@ -18174,6 +18231,23 @@ async def weekly_tournament_loop():
         await asyncio.sleep(60)
 
 
+async def unlimited_energy_load():
+    """При старте бота подтягивает config/unlimited_energy_ids в UNLIMITED_ENERGY_USER_IDS
+    (мутируем существующее множество, не переприсваиваем — иначе уже импортированные
+    копии имени в других функциях продолжили бы смотреть на старый пустой set)."""
+    import aiohttp
+    base = "https://fishfarm-3a4f8-default-rtdb.firebaseio.com"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(f"{base}/config/unlimited_energy_ids.json{FB_AUTH}") as r:
+                data = await r.json()
+        if isinstance(data, dict):
+            UNLIMITED_ENERGY_USER_IDS.clear()
+            UNLIMITED_ENERGY_USER_IDS.update(int(uid) for uid in data.keys() if str(uid).isdigit())
+    except Exception as e:
+        print(f"[unlimited_energy] load: {e}")
+
+
 async def main():
     try:
         import aiohttp
@@ -18196,6 +18270,7 @@ async def main():
     await clan_battle_gate_migrate()
     await clan_battle_gate_v2_migrate()
     await verified_seed_migrate()
+    await unlimited_energy_load()
     _spawn_bg(broadcast_resume_on_start())
     await ads_stats_load()
     _spawn_bg(ads_stats_saver_loop())
