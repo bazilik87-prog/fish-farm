@@ -557,6 +557,10 @@ NFT_INCOME_RATE_OVERRIDES = {
     'wholesale_3': 250 / 86400,
     'wholesale_4': 350 / 86400,
     'wholesale_5': 500 / 86400,
+    # Штормовой торговец (29.12, решение Саши) — 3 уровня, composite-ключ "storm_{tier}".
+    'storm_1': 100 / 86400,
+    'storm_2': 200 / 86400,
+    'storm_3': 300 / 86400,
 }
 
 

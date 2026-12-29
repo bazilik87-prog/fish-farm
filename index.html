@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-29.4">
+<meta name="ff-build" content="2026-12-29.6">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -4956,7 +4956,8 @@ var NFT_INCOME_RATE_OVERRIDES = {event_gta6: 136.66, lottery_nft: 3, jackpot: 17
   premium_1: 15, premium_2: 50, premium_3: 150, clanwin_1: 35,
   captain_1: 300, captain_2: 1000, captain_3: 5000,
   prize_1: 200, prize_2: 700, prize_3: 3000, event_halfyear: 1000, event_newyear2027: 1000,
-  wholesale_1: 85, wholesale_2: 150, wholesale_3: 250, wholesale_4: 350, wholesale_5: 500};
+  wholesale_1: 85, wholesale_2: 150, wholesale_3: 250, wholesale_4: 350, wholesale_5: 500,
+  storm_1: 100, storm_2: 200, storm_3: 300};
 function nftRatePerDay(id, tier) {
   if (tier && NFT_INCOME_RATE_OVERRIDES[id+'_'+tier] !== undefined) return NFT_INCOME_RATE_OVERRIDES[id+'_'+tier];
   return NFT_INCOME_RATE_OVERRIDES[id] || (NFT_INCOME_RATE_PER_SEC * 86400);
@@ -7487,7 +7488,22 @@ function showBadgeDetail(id) {
     + '<div style="font-size:16px;font-weight:700;color:#FFD700">'+d.icon+' '+t(d.nameRu,d.nameEn)+'</div>'
     + '</div>'
     + '<div style="font-size:12px;color:#c5d6f0;line-height:1.5;margin-bottom:14px;text-align:center">'+t(d.descRu,d.descEn)+'</div>'
-    + (myTier>0 && id!=='pioneer' ? '<div style="font-size:11px;color:#FFD700;text-align:center;margin-bottom:10px">🖼 +'+(Math.round(nftRatePerDay(id,myTier)*1000)/1000)+' '+t('монет/сутки за каждую NFT этого значка','coins/day for each NFT of this badge')+'</div>' : '')
+    + (myTier>0 && id!=='pioneer' ? (function(){
+        // Если у уровней этого значка разный тариф (composite-ключи вида id_1..id_5 в
+        // NFT_INCOME_RATE_OVERRIDES, см. nftRatePerDay) — писать "за каждую NFT этого значка"
+        // неверно: у игрока могут быть NFT разных уровней (repeat-значки) с разным доходом.
+        // Показываем явно ставку ТЕКУЩЕГО уровня + разбивку по всем уровням, если она отличается.
+        var rates = [];
+        for (var ti=1; ti<=maxTier; ti++) rates.push(Math.round(nftRatePerDay(id,ti)*1000)/1000);
+        var uniform = rates.every(function(r){ return r === rates[0]; });
+        var cur = Math.round(nftRatePerDay(id,myTier)*1000)/1000;
+        if (uniform) {
+          return '<div style="font-size:11px;color:#FFD700;text-align:center;margin-bottom:10px">🖼 +'+cur+' '+t('монет/сутки за каждую NFT этого значка','coins/day for each NFT of this badge')+'</div>';
+        }
+        var breakdown = rates.map(function(r,i){ return badgeTierName(id,i+1)+' '+r; }).join(' · ');
+        return '<div style="font-size:11px;color:#FFD700;text-align:center;margin-bottom:2px">🖼 +'+cur+' '+t('монет/сутки за NFT уровня ','coins/day for a ')+badgeTierName(id,myTier)+'</div>'
+          + '<div style="font-size:10px;color:#5a6f99;text-align:center;margin-bottom:10px">'+breakdown+'</div>';
+      })() : '')
     + (tiersHtml ? '<div style="display:flex;gap:4px;margin-bottom:6px">'+tiersHtml+'</div>' : '')
     + (d.repeat ? '<div style="font-size:10px;color:#5a6f99;text-align:center;margin-bottom:10px">'+t('Каждый уровень можно получить заново — просто пройди порог ещё раз','Each tier can be earned again — just pass its threshold once more')+'</div>' : '')
     + '<div style="background:#162238;border-radius:10px;padding:12px;font-size:12px;text-align:center;margin-bottom:14px">'+statusHtml+'</div>'
