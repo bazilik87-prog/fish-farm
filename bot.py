@@ -549,6 +549,7 @@ NFT_INCOME_RATE_OVERRIDES = {
     'prize_2': 700 / 86400,  # 15 раз
     'prize_3': 3000 / 86400,  # 50 раз — почти год подряд в призах
     'event_halfyear': 1000 / 86400,  # 13.12 (решение Саши) — 3000 рыб за сутки 16.12, разовое событие
+    'event_newyear2027': 1000 / 86400,  # 29.12 (решение Саши) — 3000 рыб за сутки 31.12, разовое событие
 }
 
 
@@ -4394,6 +4395,12 @@ async def badges_list(request):
                     halfyear_caught = await r8.json()
                 async with session.get(f"{base}/saves/{pid}/halfyearBaseline.json{FB_AUTH}") as r9:
                     halfyear_baseline = await r9.json()
+            newyear2027_caught = newyear2027_baseline = None
+            if EVENT_NEWYEAR2027_START_MS <= int(time_module.time() * 1000) < EVENT_NEWYEAR2027_END_MS:
+                async with session.get(f"{base}/saves/{pid}/caught.json{FB_AUTH}") as r10:
+                    newyear2027_caught = await r10.json()
+                async with session.get(f"{base}/saves/{pid}/newyear2027Baseline.json{FB_AUTH}") as r11:
+                    newyear2027_baseline = await r11.json()
     except Exception as e:
         return web.json_response({'error': str(e)}, status=500, headers=CORS)
     # Текущие значения "счётных" серий — чтобы игра могла показать "сейчас X из нужных Y",
@@ -4428,6 +4435,9 @@ async def badges_list(request):
     if isinstance(halfyear_caught, (int, float)):
         base_val = halfyear_baseline if isinstance(halfyear_baseline, (int, float)) else halfyear_caught
         values['event_halfyear'] = max(0, halfyear_caught - base_val)
+    if isinstance(newyear2027_caught, (int, float)):
+        base_val = newyear2027_baseline if isinstance(newyear2027_baseline, (int, float)) else newyear2027_caught
+        values['event_newyear2027'] = max(0, newyear2027_caught - base_val)
     return web.json_response({'ok': True, 'badges': badges or {}, 'values': values}, headers=CORS)
 
 
@@ -6644,6 +6654,14 @@ EVENT_GTA6_CATCH_GOAL = 1000
 EVENT_HALFYEAR_START_MS = 1797368400000  # 16.12.2026 00:00 МСК
 EVENT_HALFYEAR_END_MS = 1797454800000    # 17.12.2026 00:00 МСК (исключительно)
 EVENT_HALFYEAR_CATCH_GOAL = 3000
+
+# Разовое новогоднее событие (31.12.2026, решение Саши 29.12): кто поймает 3000 рыб ИМЕННО
+# за этот день — получает отдельную новогоднюю NFT, той же схемой, что и event_gta6/event_halfyear
+# (newyear2027Baseline — улов на момент первого действия ПОСЛЕ начала события, бутстрап без
+# задней даты; событие разовое, occurrence_key фиксирован — одна NFT на игрока максимум).
+EVENT_NEWYEAR2027_START_MS = 1798664400000  # 31.12.2026 00:00 МСК
+EVENT_NEWYEAR2027_END_MS = 1798750800000    # 01.01.2027 00:00 МСК (исключительно)
+EVENT_NEWYEAR2027_CATCH_GOAL = 3000
 
 REFERRAL_ACTIVE_CATCHES = 500  # реферальный бонус +100/+100 — когда друг поймал столько рыб
 _REF_ACTIVE_CHECKED = set()    # pid, для которых в этом процессе уже проверяли бонус (без лишних запросов)
@@ -9215,6 +9233,7 @@ async def process_actions(request):
             # срока (см. ниже), не досрочные (см. close_deposit — тот инкремент убран оттуда).
             log_gta6_won = False  # разовое событие 19.11 — см. EVENT_GTA6_* выше
             log_halfyear_won = False  # разовое событие 16.12 — см. EVENT_HALFYEAR_* выше
+            log_newyear2027_won = False  # разовое событие 31.12 — см. EVENT_NEWYEAR2027_* выше
             log_daily_reward = 0.0
             log_quest_reward = 0.0
             log_comeback_reward = 0.0
@@ -9245,6 +9264,7 @@ async def process_actions(request):
                 new_peak_coins = 0.0  # значок "Миллионер" — пиковый баланс, см. ниже у merged.update
                 log_gta6_won = False
                 log_halfyear_won = False
+                log_newyear2027_won = False
                 log_daily_reward = 0.0
                 log_quest_reward = 0.0
                 log_comeback_reward = 0.0
@@ -9482,6 +9502,16 @@ async def process_actions(request):
                         halfyear_fields['halfyearBaseline'] = fresh_halfyear_baseline
                     if caught - fresh_halfyear_baseline >= EVENT_HALFYEAR_CATCH_GOAL:
                         log_halfyear_won = True
+                # Новогоднее событие (31.12.2026, разовое) — 3000 рыб ИМЕННО в этот день.
+                # Та же схема бутстрапа, что и у GTA6/halfyear выше.
+                newyear2027_fields = {}
+                if EVENT_NEWYEAR2027_START_MS <= now_ms < EVENT_NEWYEAR2027_END_MS:
+                    fresh_newyear2027_baseline = fresh_sv.get('newyear2027Baseline')
+                    if fresh_newyear2027_baseline is None:
+                        fresh_newyear2027_baseline = float(fresh_sv.get('caught', 0) or 0)
+                        newyear2027_fields['newyear2027Baseline'] = fresh_newyear2027_baseline
+                    if caught - fresh_newyear2027_baseline >= EVENT_NEWYEAR2027_CATCH_GOAL:
+                        log_newyear2027_won = True
                 merged.update({
                     "coins": coins,
                     "caught": caught,
@@ -9497,6 +9527,7 @@ async def process_actions(request):
                     "peakCoins": new_peak_coins,
                     **gta6_fields,
                     **halfyear_fields,
+                    **newyear2027_fields,
                     **other_fields,
                     **bonus_fields
                 })
@@ -9633,6 +9664,20 @@ async def process_actions(request):
                         if ADMIN_ID:
                             try:
                                 await bot.send_message(ADMIN_ID, f"🎂 Событие «Полгода FishFarm»: ID {real_user_id} поймал 3000 рыб за день! В очереди — /nftqueue.")
+                            except Exception:
+                                pass
+                if log_newyear2027_won:
+                    r = await award_named_badge(pid, 'event_newyear2027', 'newyear2027_2026_12_31', {}, now_ms)
+                    if r:
+                        new_badges.append(r)
+                        try:
+                            await bot.send_message(real_user_id,
+                                "🎉🎄 Поймано 3000 рыб в новогоднюю ночь! Эксклюзивная новогодняя NFT добавлена в очередь на чеканку 🖼")
+                        except Exception:
+                            pass
+                        if ADMIN_ID:
+                            try:
+                                await bot.send_message(ADMIN_ID, f"🎄 Новогоднее событие: ID {real_user_id} поймал 3000 рыб за день! В очереди — /nftqueue.")
                             except Exception:
                                 pass
                 if quest_bonus_granted:
@@ -10641,6 +10686,8 @@ NAMED_BADGE_META = {
                    '1000 Fish on GTA 6 Day', 'A one-time FishFarm NFT for catching 1000 fish on 19.11.2026 — celebrating the GTA 6 launch.'),
     'event_halfyear': ('3000 рыб за Полгода FishFarm', 'Разовая юбилейная NFT FishFarm за 3000 рыб, пойманных 16.12.2026 — в честь полугода игры.',
                         '3000 Fish on FishFarm Half-Year', 'A one-time anniversary FishFarm NFT for catching 3000 fish on 16.12.2026 — celebrating half a year of the game.'),
+    'event_newyear2027': ('Happy New Year 2027', 'Разовая новогодняя NFT FishFarm за 3000 рыб, пойманных 31.12.2026.',
+                           'Happy New Year 2027', 'A one-time New Year FishFarm NFT for catching 3000 fish on 31.12.2026.'),
 }
 
 
