@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-18.4">
+<meta name="ff-build" content="2026-12-29.2">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1335,7 +1335,7 @@ function syncEnergy() {
 // энергия кончилась (она у него честно тикает вниз локально при каждом тапе, см.
 // spendEnergyForCatch), и блокирует тапы сообщением "Нет энергии!" ещё ДО того, как запрос
 // вообще уйдёт на сервер — серверный фикс сам по себе тут ничего не решает.
-var UNLIMITED_ENERGY_USER_IDS = [8824257585]; // @mapitom
+var UNLIMITED_ENERGY_USER_IDS = [8824257585]; // @mapitom — решение Саши 29.12, оставить как было
 function hasUnlimitedEnergy() {
   return userId && UNLIMITED_ENERGY_USER_IDS.indexOf(userId) !== -1;
 }
