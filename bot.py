@@ -9349,9 +9349,23 @@ async def process_actions(request):
                     if new_count is not None:
                         other_fields['nftCount'] = new_count
                         other_fields['nftCheckedAt'] = now_ms
-                        other_fields['nftSpecial'] = new_special
+                        # 31.12 (решение Саши): если общее число NFT НЕ упало, а "особых" среди
+                        # них вдруг стало меньше — это не реальная продажа/передача NFT, а
+                        # похоже на временный сбой индекса nft_item_badge или задержку индексатора
+                        # TON Center (не узнал часть адресов). В таком случае nftSpecial не
+                        # перезаписываем — оставляем прежний, пробуем снова на следующей проверке
+                        # (иначе игрок несколько часов получает заниженный доход без причины,
+                        # повод — замеченное на практике падение NFT-дохода почти до нуля на
+                        # ~3 часа с мгновенным восстановлением на следующей проверке).
+                        old_special_total = sum(fresh_nft_special.values()) if fresh_nft_special else 0
+                        new_special_total = sum(new_special.values()) if new_special else 0
+                        suspicious_drop = new_count >= fresh_nft_count and new_special_total < old_special_total
+                        if suspicious_drop:
+                            print(f"[nft_income] suspicious special drop for {pid}: old={fresh_nft_special} new={new_special} (count {fresh_nft_count}->{new_count}) — keeping old nftSpecial")
+                        else:
+                            other_fields['nftSpecial'] = new_special
+                            log_nft_special = new_special
                         log_nft_count = new_count
-                        log_nft_special = new_special
                     # new_count is None (сбой TON Center) — не трогаем ни nftCount, ни
                     # nftCheckedAt/nftSpecial, следующая попытка будет уже на следующем /actions.
 
