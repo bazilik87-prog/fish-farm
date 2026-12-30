@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-29.6">
+<meta name="ff-build" content="2026-12-31.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -4957,7 +4957,8 @@ var NFT_INCOME_RATE_OVERRIDES = {event_gta6: 136.66, lottery_nft: 3, jackpot: 17
   captain_1: 300, captain_2: 1000, captain_3: 5000,
   prize_1: 200, prize_2: 700, prize_3: 3000, event_halfyear: 1000, event_newyear2027: 1000,
   wholesale_1: 85, wholesale_2: 150, wholesale_3: 250, wholesale_4: 350, wholesale_5: 500,
-  storm_1: 100, storm_2: 200, storm_3: 300};
+  storm_1: 100, storm_2: 200, storm_3: 300,
+  patron_1: 100, patron_2: 300, patron_3: 500};
 function nftRatePerDay(id, tier) {
   if (tier && NFT_INCOME_RATE_OVERRIDES[id+'_'+tier] !== undefined) return NFT_INCOME_RATE_OVERRIDES[id+'_'+tier];
   return NFT_INCOME_RATE_OVERRIDES[id] || (NFT_INCOME_RATE_PER_SEC * 86400);

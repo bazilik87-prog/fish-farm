@@ -561,6 +561,10 @@ NFT_INCOME_RATE_OVERRIDES = {
     'storm_1': 100 / 86400,
     'storm_2': 200 / 86400,
     'storm_3': 300 / 86400,
+    # Меценат (31.12, решение Саши) — 3 уровня, composite-ключ "patron_{tier}".
+    'patron_1': 100 / 86400,
+    'patron_2': 300 / 86400,
+    'patron_3': 500 / 86400,
 }
 
 
