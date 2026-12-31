@@ -7941,9 +7941,11 @@ async def lottery_spin(request):
                     # рекламу не включает — она джекпот не растит, только пользуется уже
                     # накопленным.
                     ad_can_win_jackpot = jackpot >= AD_JACKPOT_WIN_THRESHOLD
+                    # NFT-призы — только с платных (⭐) круток; клановая (31.12, решение Саши) —
+                    # тоже бесплатная, была забыта при исключении рекламы/Premium 24.11.
                     prize = await roll_lottery_prize(session, base, mult, jackpot,
                                                      include_jackpot=(via == 'premium' or ad_can_win_jackpot),
-                                                     allow_nft=(via not in ('ad', 'premium')))  # решаем приз один раз, не перевыбираем на retry
+                                                     allow_nft=(via not in ('ad', 'premium', 'clan')))  # решаем приз один раз, не перевыбираем на retry
 
                 merged = dict(sv)
                 max_energy = (await lottery_max_energy(session, base, pid, sv, now_ms, real_user_id)
