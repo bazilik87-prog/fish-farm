@@ -6754,6 +6754,35 @@ async def rare_fish_handler(request):
     return web.json_response({'ok': True, **rare_fish_public()}, headers=CORS)
 DRIED_SELL_MULT = 3
 FILET_SELL_MULT_EXACT = 5
+
+# Кухня на сервере (31.12/01.01, решение Саши) — раньше засолка/разделка/сушка/упаковка были
+# ЦЕЛИКОМ клиентской бухгалтерией: сервер знал только общий unsoldCaught и не видел, прошла ли
+# рыба реальный путь через кухню и не протухла ли партия. Из-за этого продажу филе/сушёной
+# (цена выше сырой) ничего не привязывало к тому, что кухня реально была пройдена — скрипт мог
+# звать 'sell' с kind='filet'/'dried' по общему остатку без разделки/сушки и без риска порчи.
+# Теперь партии (засолка/разделка → сушка/упаковка → готовый запас) и их тайминги ведёт сервер,
+# 'sell' для филе/сушёной списывает только из РЕАЛЬНО готового запаса (driedStock/filetStock).
+# Таймеры и эффекты бустеров — зеркало клиента (DRY_TIME, PACK_WAIT_MS, fridge/freezer) на момент
+# введения, не трогать порознь — см. DRY_TIME в index.html, если измените один — меняйте оба.
+KITCHEN_SALT_TIME_MS = 1800000    # 30 мин — startSalting
+KITCHEN_CUT_TIME_MS = 7200000     # 2 ч — startCutting
+KITCHEN_PACK_WAIT_MS = 5400000    # 1.5 ч на "Сушить"/"Упаковать" после готовности, иначе порча (без Морозильника)
+KITCHEN_FILET_LIFE_MS = 10800000        # 3 ч хранения готового филе
+KITCHEN_FILET_LIFE_FRIDGE_MS = 21600000  # 6 ч — с Холодильником
+KITCHEN_DRIED_LIFE_MS = 21600000        # 6 ч хранения готовой сушёной
+KITCHEN_DRIED_LIFE_FRIDGE_MS = 43200000  # 12 ч — с Холодильником
+# Время сушки/упаковки в секундах (10 рыб → 1 пакет) — те же числа, что DRY_TIME в index.html.
+DRY_TIME = {
+    'Карась': 3600, 'Красноперка': 5400, 'Лещ': 7200, 'Щука': 10800,
+    'Окунь': 4800, 'Выдра': 7200, 'Крокодил': 10800, 'Гиппо': 14400,
+    'Тропик': 5400, 'Попугай': 9000, 'Змея': 12600, 'Бабочка': 18000,
+    'Кальмар': 7200, 'Осьминог': 10800, 'Акула': 14400, 'Кит': 21600,
+    'Пришелец': 10800, 'НЛО': 14400, 'Галактика': 21600, 'Звезда': 36000,
+}
+
+
+def kitchen_gen_id():
+    return secrets.token_hex(8)
 PRICE_INTERVAL_MS = 30000
 # Цены рынка (13.10.2026, Саша задал сам): у каждой погоды 5 вариантов цены, каждые 30 с у КАЖДОЙ рыбы
 # отдельно случайно выбирается один из них. Цифры — цена пачки филе щуки (база 30🪙); для остальных рыб
@@ -8438,6 +8467,41 @@ async def process_actions(request):
     # Непроданный улов — нельзя продать больше рыбы, чем реально было поймано и ещё не продано.
     unsold = float(sv.get('unsoldCaught', 0) or 0)
 
+    # Кухня (31.12/01.01): партии засолки/разделки/сушки/упаковки и готовый запас филе/сушёной
+    # теперь ведёт сервер (см. KITCHEN_* выше). boosts читаем как есть (клиентское поле, тот же
+    # уровень доверия, что и раньше — Холодильник/Морозильник нигде не давали денег напрямую).
+    kitchen_salting = [dict(b) for b in (sv.get('kitchenSalting') or []) if isinstance(b, dict)]
+    kitchen_cutting = [dict(b) for b in (sv.get('kitchenCutting') or []) if isinstance(b, dict)]
+    kitchen_drying = [dict(b) for b in (sv.get('kitchenDrying') or []) if isinstance(b, dict)]
+    kitchen_packing = [dict(b) for b in (sv.get('kitchenPacking') or []) if isinstance(b, dict)]
+    dried_stock = [dict(b) for b in (sv.get('driedStock') or []) if isinstance(b, dict)]
+    filet_stock = [dict(b) for b in (sv.get('filetStock') or []) if isinstance(b, dict)]
+    freezer_on = float(boosts.get('freezer', 0) or 0) > now_ms
+    fridge_on = float(boosts.get('fridge', 0) or 0) > now_ms
+    kitchen_spoiled_count = 0
+
+    def _kitchen_sweep_ready(batches):
+        """Партия, готовая к следующему шагу (засолена/разделана), портится, если за
+        KITCHEN_PACK_WAIT_MS после готовности не нажали "Сушить"/"Упаковать" — кроме как
+        при активном Морозильнике (19.11, та же логика, что в index.html checkSalting/checkCutting)."""
+        nonlocal kitchen_spoiled_count
+        kept = []
+        for b in batches:
+            if not freezer_on and now_ms >= float(b.get('endsAt', 0) or 0) + KITCHEN_PACK_WAIT_MS:
+                kitchen_spoiled_count += 1
+            else:
+                kept.append(b)
+        return kept
+
+    kitchen_salting = _kitchen_sweep_ready(kitchen_salting)
+    kitchen_cutting = _kitchen_sweep_ready(kitchen_cutting)
+    # Готовый запас (филе/сушёная) — свой срок годности, считается от момента готовности
+    # партии, не от момента сбора (см. kitchen_collect ниже), истёкшее просто выбрасываем.
+    dried_stock = [b for b in dried_stock if float(b.get('dieAt', 0) or 0) > now_ms]
+    filet_stock = [b for b in filet_stock if float(b.get('dieAt', 0) or 0) > now_ms]
+    salt_by_loc = dict(sv.get('saltByLoc') or {})
+    knife_by_loc = dict(sv.get('knifeByLoc') or {})
+
     # Автодоход (Сеть/Лодка/Сонар) и автозакрытие созревших вкладов — раньше СЧИТАЛИСЬ
     # здесь же, один раз, от снимка sv, и добавлялись прямо в coins/total_earned до
     # вычисления coins_delta/total_earned_delta. Из-за этого coins_delta ЗАПОМИНАЛ
@@ -8721,33 +8785,58 @@ async def process_actions(request):
             if name not in FISH_BY_LOC.get(loc, ()) or kind not in ('fresh', 'filet', 'dried') or qty < 1 or qty > 200:
                 rejected += 1
                 continue
-            # Пачка филе/сушёной — это 10 рыб, и списываем столько же (раньше списывалась 1,
-            # и любую рыбу можно было «продать как филе» по ×5 без разделки).
+            # Пачка филе/сушёной — это 10 рыб (для 'fresh' считаем поштучно).
             fish_needed = qty * (FISH_PER_PACK if kind in ('filet', 'dried') else 1)
-            if fish_needed > unsold + 0.001:  # небольшой допуск на округление энергии/улова
-                rejected += 1
-                continue
-            # Лимит вида: нельзя продать редкой рыбы больше, чем могло выпасть (см. FISH_MAX_SHARE).
-            if not fish_stats_loaded:
-                fish_stats_loaded = True
-                fish_stats = await load_fish_stats(pid)
-            if fish_stats is not None:
-                st_loc = fish_stats.setdefault(loc, {})
-                if not isinstance(st_loc, dict):
-                    st_loc = fish_stats[loc] = {}
-                if 'base' not in st_loc:
-                    st_loc['base'] = round(unsold_at_start)
-                    fish_stats_updates[f"{loc}/base"] = st_loc['base']
-                sold_map = st_loc.setdefault('s', {})
-                sold_now = float(sold_map.get(name, 0) or 0)
-                if sold_now + fish_needed > fish_species_cap(st_loc, loc, name, fish_caught_by_loc.get(loc, 0)):
+            if kind == 'fresh':
+                if fish_needed > unsold + 0.001:  # небольшой допуск на округление энергии/улова
                     rejected += 1
-                    species_cap_hits.append((loc, name, fish_needed))
                     continue
-                sold_map[name] = sold_now + fish_needed
-                key = f"{loc}/s/{name}"
-                fish_stats_updates[key] = fish_stats_updates.get(key, 0) + fish_needed
-            unsold = max(0, unsold - fish_needed)
+                # Лимит вида: нельзя продать редкой рыбы больше, чем могло выпасть (см. FISH_MAX_SHARE).
+                if not fish_stats_loaded:
+                    fish_stats_loaded = True
+                    fish_stats = await load_fish_stats(pid)
+                if fish_stats is not None:
+                    st_loc = fish_stats.setdefault(loc, {})
+                    if not isinstance(st_loc, dict):
+                        st_loc = fish_stats[loc] = {}
+                    if 'base' not in st_loc:
+                        st_loc['base'] = round(unsold_at_start)
+                        fish_stats_updates[f"{loc}/base"] = st_loc['base']
+                    sold_map = st_loc.setdefault('s', {})
+                    sold_now = float(sold_map.get(name, 0) or 0)
+                    if sold_now + fish_needed > fish_species_cap(st_loc, loc, name, fish_caught_by_loc.get(loc, 0)):
+                        rejected += 1
+                        species_cap_hits.append((loc, name, fish_needed))
+                        continue
+                    sold_map[name] = sold_now + fish_needed
+                    key = f"{loc}/s/{name}"
+                    fish_stats_updates[key] = fish_stats_updates.get(key, 0) + fish_needed
+                unsold = max(0, unsold - fish_needed)
+            else:
+                # Филе/сушёная (31.12/01.01) — продаём только из РЕАЛЬНО готового серверного
+                # запаса (driedStock/filetStock), набранного через кухню (kitchen_collect).
+                # Лимит вида и списание unsoldCaught уже отработали в kitchen_start — здесь
+                # второй раз не применяем, иначе посчитали бы дважды.
+                stock = filet_stock if kind == 'filet' else dried_stock
+                have = sum(float(b.get('packets', 0) or 0) for b in stock if b.get('name') == name)
+                if qty > have + 0.001:
+                    rejected += 1
+                    continue
+                remaining = qty
+                new_stock = []
+                for b in stock:
+                    if remaining > 0 and b.get('name') == name:
+                        take = min(remaining, float(b.get('packets', 0) or 0))
+                        remaining -= take
+                        left = float(b.get('packets', 0) or 0) - take
+                        if left > 0.001:
+                            new_stock.append({**b, 'packets': left})
+                    else:
+                        new_stock.append(b)
+                if kind == 'filet':
+                    filet_stock = new_stock
+                else:
+                    dried_stock = new_stock
             if prices_cache is None:
                 prices_cache = await get_market_prices()
             unit = prices_cache.get(name, BASE_PRICES[name])
@@ -8790,10 +8879,34 @@ async def process_actions(request):
                 rejected += 1
                 continue
             fish_needed = qty * (FISH_PER_PACK if kind in ('filet', 'dried') else 1)
-            if fish_needed > unsold + 0.001:
-                rejected += 1
-                continue
-            unsold = max(0, unsold - fish_needed)
+            if kind == 'fresh':
+                if fish_needed > unsold + 0.001:
+                    rejected += 1
+                    continue
+                unsold = max(0, unsold - fish_needed)
+            else:
+                # Оптом — тоже только из реально готового запаса кухни (см. 'sell' выше),
+                # без привязки к виду (оптовая продажа видов не различает).
+                stock = filet_stock if kind == 'filet' else dried_stock
+                have = sum(float(b.get('packets', 0) or 0) for b in stock)
+                if qty > have + 0.001:
+                    rejected += 1
+                    continue
+                remaining = qty
+                new_stock = []
+                for b in stock:
+                    if remaining > 0:
+                        take = min(remaining, float(b.get('packets', 0) or 0))
+                        remaining -= take
+                        left = float(b.get('packets', 0) or 0) - take
+                        if left > 0.001:
+                            new_stock.append({**b, 'packets': left})
+                    else:
+                        new_stock.append(b)
+                if kind == 'filet':
+                    filet_stock = new_stock
+                else:
+                    dried_stock = new_stock
             earned = round(qty * rate * mult * 100) / 100
             coins += earned
             total_earned += earned
@@ -8804,6 +8917,91 @@ async def process_actions(request):
             # Значок "Оптовый торговец" (21.11) — считается рыба, проданная именно через опт
             # (bulk_sell), а не обычную продажу поштучно/пачками филе-сушёной.
             badge_counter_deltas['bulkSold'] = badge_counter_deltas.get('bulkSold', 0) + fish_needed
+
+        elif a_type == 'kitchen_start':
+            # Засолка/разделка (31.12/01.01) — сервер теперь сам резервирует рыбу и соль/нож
+            # (как реальная продажа: тот же лимит вида, то же списание unsoldCaught), создаёт
+            # партию с серверным таймером. Раньше это было целиком в клиенте.
+            stage = act.get('stage')
+            name = str(act.get('name', ''))
+            try:
+                packs = int(act.get('packets', 0))
+            except (TypeError, ValueError):
+                packs = 0
+            if stage not in ('salt', 'cut') or name not in FISH_BY_LOC.get(loc, ()) or packs < 1 or packs > 500:
+                rejected += 1
+                continue
+            fish_needed = packs * FISH_PER_PACK
+            if fish_needed > unsold + 0.001:
+                rejected += 1
+                continue
+            supply_map = salt_by_loc if stage == 'salt' else knife_by_loc
+            have_supply = float(supply_map.get(loc, 0) or 0)
+            if have_supply < packs:
+                rejected += 1
+                continue
+            if not fish_stats_loaded:
+                fish_stats_loaded = True
+                fish_stats = await load_fish_stats(pid)
+            if fish_stats is not None:
+                st_loc = fish_stats.setdefault(loc, {})
+                if not isinstance(st_loc, dict):
+                    st_loc = fish_stats[loc] = {}
+                if 'base' not in st_loc:
+                    st_loc['base'] = round(unsold_at_start)
+                    fish_stats_updates[f"{loc}/base"] = st_loc['base']
+                sold_map = st_loc.setdefault('s', {})
+                sold_now = float(sold_map.get(name, 0) or 0)
+                if sold_now + fish_needed > fish_species_cap(st_loc, loc, name, fish_caught_by_loc.get(loc, 0)):
+                    rejected += 1
+                    species_cap_hits.append((loc, name, fish_needed))
+                    continue
+                sold_map[name] = sold_now + fish_needed
+                key = f"{loc}/s/{name}"
+                fish_stats_updates[key] = fish_stats_updates.get(key, 0) + fish_needed
+            unsold = max(0, unsold - fish_needed)
+            supply_map[loc] = have_supply - packs
+            batch = {'id': kitchen_gen_id(), 'name': name, 'packets': packs, 'startedAt': now_ms,
+                     'endsAt': now_ms + (KITCHEN_SALT_TIME_MS if stage == 'salt' else KITCHEN_CUT_TIME_MS)}
+            (kitchen_salting if stage == 'salt' else kitchen_cutting).append(batch)
+
+        elif a_type == 'kitchen_advance':
+            # Готовая засолка/разделка → сушка/упаковка (startDryingFromSalt/startPacking в
+            # index.html). Должна быть реально готова (endsAt прошёл) и ещё не испортиться
+            # (испорченные уже выметены в сводке выше — если партии нет в списке, просто отказ).
+            stage = act.get('stage')
+            bid = str(act.get('id', ''))
+            src = kitchen_salting if stage == 'salt' else (kitchen_cutting if stage == 'cut' else None)
+            found = next((b for b in (src or []) if b.get('id') == bid), None) if bid else None
+            if src is None or found is None or now_ms < float(found.get('endsAt', 0) or 0):
+                rejected += 1
+                continue
+            src.remove(found)
+            dry_time_s = DRY_TIME.get(found.get('name'), 3600)
+            next_batch = {'id': found['id'], 'name': found['name'], 'packets': found['packets'],
+                          'startedAt': now_ms, 'endsAt': now_ms + dry_time_s * 1000}
+            (kitchen_drying if stage == 'salt' else kitchen_packing).append(next_batch)
+
+        elif a_type == 'kitchen_collect':
+            # Готовая сушка/упаковка → готовый запас (collectDried/collectFilet в index.html).
+            # Срок годности партии считается от момента готовности (endsAt), не от сбора —
+            # как и раньше, просто теперь это число хранит и проверяет сервер.
+            stage = act.get('stage')
+            bid = str(act.get('id', ''))
+            src = kitchen_drying if stage == 'dry' else (kitchen_packing if stage == 'pack' else None)
+            found = next((b for b in (src or []) if b.get('id') == bid), None) if bid else None
+            if src is None or found is None or now_ms < float(found.get('endsAt', 0) or 0):
+                rejected += 1
+                continue
+            src.remove(found)
+            if stage == 'dry':
+                life_ms = KITCHEN_DRIED_LIFE_FRIDGE_MS if fridge_on else KITCHEN_DRIED_LIFE_MS
+                dried_stock.append({'name': found['name'], 'packets': found['packets'],
+                                     'dieAt': float(found['endsAt']) + life_ms})
+            else:
+                life_ms = KITCHEN_FILET_LIFE_FRIDGE_MS if fridge_on else KITCHEN_FILET_LIFE_MS
+                filet_stock.append({'name': found['name'], 'packets': found['packets'],
+                                     'dieAt': float(found['endsAt']) + life_ms})
 
         elif a_type == 'claim_bonuses':
             # Реферальные бонусы и отложенные награды — теперь тоже начисляет только сервер,
@@ -9433,7 +9631,11 @@ async def process_actions(request):
                         miss_grace_days = 3 if is_prem else 1
                         effective_day = 0 if (not fresh_daily_last_claim or gap_days > miss_grace_days) else fresh_daily_day
                         effective_day = max(0, min(effective_day, len(DAILY_REWARDS) - 1))
-                        daily_reward = round(DAILY_REWARDS[effective_day] * mult * 100) / 100
+                        # cur_loc (подтверждённая серверу локация, см. switch_loc) — НЕ из mult,
+                        # тот же класс дыры, что чинили 18.11 для ремонта/соль-ножей: клиент мог
+                        # прислать daily_bonus с loc:'space' для максимального множителя, реально
+                        # находясь на Пруду (31.12/01.01, найдено при ревизии бонусов).
+                        daily_reward = round(DAILY_REWARDS[effective_day] * LOCATION_MULT.get(cur_loc, 1) * 100) / 100
                         coins = round((coins + daily_reward) * 100) / 100
                         total_earned = round((total_earned + daily_reward) * 100) / 100
                         bonus_fields['dailyDay'] = effective_day + 1 if effective_day < 6 else 0
@@ -9450,7 +9652,8 @@ async def process_actions(request):
                             rejected += 1
                             bonus_rejected_counted['quest'] = True
                     else:
-                        quest_reward = round(QUEST_BONUS_BASE * mult * 100) / 100
+                        # cur_loc, не mult — та же причина, что у daily_bonus выше.
+                        quest_reward = round(QUEST_BONUS_BASE * LOCATION_MULT.get(cur_loc, 1) * 100) / 100
                         coins = round((coins + quest_reward) * 100) / 100
                         total_earned = round((total_earned + quest_reward) * 100) / 100
                         bonus_fields['questBonusDate'] = today_str
@@ -9556,6 +9759,14 @@ async def process_actions(request):
                     "deposits": deposits,
                     "loc": cur_loc,  # теперь пишет только сервер (см. switch_loc) — не клиент напрямую
                     "peakCoins": new_peak_coins,
+                    "kitchenSalting": kitchen_salting,
+                    "kitchenCutting": kitchen_cutting,
+                    "kitchenDrying": kitchen_drying,
+                    "kitchenPacking": kitchen_packing,
+                    "driedStock": dried_stock,
+                    "filetStock": filet_stock,
+                    "saltByLoc": salt_by_loc,
+                    "knifeByLoc": knife_by_loc,
                     **gta6_fields,
                     **halfyear_fields,
                     **newyear2027_fields,
@@ -9823,6 +10034,17 @@ async def process_actions(request):
         'nftPerDay': round(nft_daily_income(log_nft_count, log_nft_special) * 1000) / 1000,  # точная оценка
         # (24.11) — учитывает особые тарифы (NFT_INCOME_RATE_OVERRIDES), а не плоскую клиентскую
         # прикидку; клиент использует это значение, если оно пришло, иначе считает сам по старинке.
+        # Кухня (31.12/01.01) — теперь сервер отдаёт партии и готовый запас, игра только
+        # отображает (см. renderKitchen/kitchen* в index.html) и шлёт kitchen_start/advance/collect.
+        'kitchenSalting': kitchen_salting,
+        'kitchenCutting': kitchen_cutting,
+        'kitchenDrying': kitchen_drying,
+        'kitchenPacking': kitchen_packing,
+        'driedStock': dried_stock,
+        'filetStock': filet_stock,
+        'saltByLoc': salt_by_loc,
+        'knifeByLoc': knife_by_loc,
+        'kitchenSpoiled': kitchen_spoiled_count,  # сколько партий засолки/разделки испортилось в этом запросе — для уведомления
         **response_truck
     }, headers=CORS)
 

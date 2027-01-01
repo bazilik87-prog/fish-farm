@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="ff-build" content="2026-12-31.1">
+<meta name="ff-build" content="2027-01-01.1">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Рыбная ферма</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1886,11 +1886,12 @@ function processOffline() {
       showNotif(t('🪙 Авто-доход за офлайн: +','🪙 Offline auto-income: +') + fmt(autoEarned));
     }
   }
+  if (!window._kitchenNotified) window._kitchenNotified = {};
   for (var d=0;d<state.drying.length;d++) {
-    if (now>=state.drying[d].endsAt) state.drying[d].notified=true;
+    if (now>=state.drying[d].endsAt) window._kitchenNotified['dry_'+state.drying[d].bid]=true;
   }
   for (var c=0;c<(state.cutting||[]).length;c++) {
-    if (now>=state.cutting[c].endsAt) state.cutting[c].notified=true;
+    if (now>=state.cutting[c].endsAt) window._kitchenNotified['cut_'+state.cutting[c].bid]=true;
   }
   // Убираем просроченную сушёную рыбу (6ч с момента endsAt)
   state.driedFish=state.driedFish.filter(function(f){ return f.dieAt>now; });
@@ -3147,12 +3148,15 @@ function startCutting(name) {
     else rest.push(state.liveFish[j]);
   }
   state.liveFish=rest;
+  // 31.12/01.01: партию и таймер теперь ведёт сервер (kitchen_start) — локально только
+  // списываем рыбу/ножи для мгновенного отклика интерфейса, сама партия появится в
+  // state.cutting при ближайшем ответе /actions (см. applyKitchenFromServer).
   state.knife-=packs;
-  state.cutting.push({bid:genBid(),name:name,emoji:def?def.emoji:'🐟',packets:packs,startedAt:Date.now(),endsAt:Date.now()+7200000}); // 2 часа
+  queueAction({type:'kitchen_start', stage:'cut', name:name, packets:packs, loc: state.currentLoc});
   addQuestProgress('filet', packs);
   filetPacks[name]=1;
   showNotif('🔪 '+packs+t(' пак. ',' pack. ')+fishName(name)+t(' отправлено на разделку!',' sent for cutting!'));
-  updateUI(); save(true); // сразу в Firebase — см. комментарий в save()
+  updateUI(); save();
   if(tg&&tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
 }
 
@@ -3161,13 +3165,12 @@ function startPacking(bid) {
   if (idx<0) return; // партия уже обработана другим кликом или больше не существует
   var slot=state.cutting[idx];
   if (!slot||Date.now()<slot.endsAt) return;
-  var packTime = (DRY_TIME[slot.name] || 3600) * 1000;
-  state.filets.push({bid:genBid(),name:slot.name,emoji:slot.emoji,packets:slot.packets,packingEndsAt:Date.now()+packTime});
-  state.cutting.splice(idx,1);
-  var packMin = Math.round(packTime/60000);
-  var packLabel = packMin>=60 ? (Math.floor(packMin/60)+t('ч ','h ')+(packMin%60?packMin%60+t('м','m'):'')) : packMin+t('мин','m');
-  showNotif('📦 '+fishName(slot.name)+t(' отправлена на упаковку — ',' sent for packing — ')+packLabel+'!');
-  updateUI(); save(true); // сразу в Firebase — см. комментарий в save()
+  // 31.12/01.01: переход в упаковку теперь подтверждает сервер (kitchen_advance) — партия
+  // переедет из state.cutting в state.filets при ближайшем ответе /actions.
+  queueAction({type:'kitchen_advance', stage:'cut', id: slot.bid});
+  flushActions();
+  showNotif('📦 '+fishName(slot.name)+t(' отправлена на упаковку!',' sent for packing!'));
+  updateUI();
 }
 
 function collectFilet(bid) {
@@ -3175,10 +3178,11 @@ function collectFilet(bid) {
   if (idx<0) return;
   var slot=state.filets[idx];
   if (!slot||!slot.packingEndsAt||Date.now()<slot.packingEndsAt) return;
-  var expiresAt = slot.packingEndsAt + filetLifeMs(); // 3 часа с момента окончания упаковки (с холодильником 6)
-  state.filets[idx]={bid:slot.bid,name:slot.name,emoji:slot.emoji,packets:slot.packets,dieAt:expiresAt};
+  // 31.12/01.01: срок годности готового филе теперь считает и хранит сервер (kitchen_collect).
+  queueAction({type:'kitchen_collect', stage:'pack', id: slot.bid});
+  flushActions();
   showNotif('🍱 '+t('Филе','Filet')+' '+fishName(slot.name)+' '+t('готово! Продай на рынке.','ready! Sell it at the market.'));
-  updateUI(); save(true); // сразу в Firebase — см. комментарий в save()
+  updateUI();
   if(tg&&tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
 }
 
@@ -3197,12 +3201,12 @@ function startSalting(name) {
     else rest.push(state.liveFish[j]);
   }
   state.liveFish=rest;
+  // 31.12/01.01: партию и таймер (30 мин) теперь ведёт сервер (kitchen_start) — см. startCutting.
   state.salt-=packs;
-  // Добавляем слот засолки (30 мин)
-  state.salting.push({bid:genBid(),name:name,emoji:def?def.emoji:'🐟',packets:packs,startedAt:Date.now(),endsAt:Date.now()+1800000});
+  queueAction({type:'kitchen_start', stage:'salt', name:name, packets:packs, loc: state.currentLoc});
   dryPacks[name]=1;
   showNotif('🧂 '+packs+t(' пак. ',' pack. ')+fishName(name)+t(' отправлено на засолку!',' sent for salting!'));
-  updateUI(); save(true); // сразу в Firebase — рыба уже списана локально, нельзя рисковать 2с окном (см. save())
+  updateUI(); save();
   if(tg&&tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
 }
 
@@ -3211,11 +3215,11 @@ function startDryingFromSalt(bid) {
   if (idx<0) return; // партия уже обработана другим кликом или больше не существует
   var slot=state.salting[idx];
   if (!slot||Date.now()<slot.endsAt) return;
-  var dtime=DRY_TIME[slot.name]||3600;
-  state.drying.push({bid:genBid(),name:slot.name,emoji:slot.emoji,packets:slot.packets,startedAt:Date.now(),endsAt:Date.now()+dtime*1000});
-  state.salting.splice(idx,1);
+  // 31.12/01.01: переход в сушку теперь подтверждает сервер (kitchen_advance) — см. startPacking.
+  queueAction({type:'kitchen_advance', stage:'salt', id: slot.bid});
+  flushActions();
   showNotif('🌡 '+fishName(slot.name)+t(' отправлена на сушку!',' sent for drying!'));
-  updateUI(); save(true); // сразу в Firebase — см. комментарий в save()
+  updateUI();
   if(tg&&tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
 }
 
@@ -3283,139 +3287,58 @@ function collectDried(bid) {
   if (idx<0) return;
   var slot = state.drying[idx];
   if (!slot || Date.now()<slot.endsAt) return;
-  var packs = slot.packets||1;
-  for (var p=0;p<packs;p++) {
-    state.driedFish.push({name:slot.name, emoji:slot.emoji, dieAt:slot.endsAt+driedLifeMs()}); // 6 часов с момента окончания сушки (с холодильником 12)
-  }
-  state.drying.splice(idx,1);
-  addQuestProgress('dry', packs);
-  showNotif('📦 '+packs+t(' пак. ',' pack. ')+slot.emoji+' '+fishName(slot.name)+' '+t('сушёной готово!','dried ready!'));
-  updateUI(); save(true); // сразу в Firebase — см. комментарий в save()
+  // 31.12/01.01: готовый запас и срок годности теперь ведёт сервер (kitchen_collect).
+  queueAction({type:'kitchen_collect', stage:'dry', id: slot.bid});
+  flushActions();
+  addQuestProgress('dry', slot.packets||1);
+  showNotif('📦 '+(slot.packets||1)+t(' пак. ',' pack. ')+slot.emoji+' '+fishName(slot.name)+' '+t('сушёной готово!','dried ready!'));
+  updateUI();
   if (tg&&tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
 }
 
+// 31.12/01.01: порча/срок годности партий кухни теперь считает и хранит СЕРВЕР (см.
+// applyKitchenFromServer) — каждый ответ /actions приносит уже актуальные state.salting/
+// cutting/drying/filets/driedFish, здесь остаются только разовые тосты "партия готова"
+// (по id, чтобы не дублировались при повторном ответе — window._kitchenNotified).
+function kitchenNotifyOnce(id) {
+  if (!window._kitchenNotified) window._kitchenNotified = {};
+  if (window._kitchenNotified[id]) return false;
+  window._kitchenNotified[id] = true;
+  return true;
+}
 function checkDrying() {
   var now=Date.now();
   for (var i=0;i<state.drying.length;i++) {
     var slot=state.drying[i];
-    if (now>=slot.endsAt && !slot.notified) {
-      slot.notified=true;
+    if (now>=slot.endsAt && kitchenNotifyOnce('dry_'+slot.bid)) {
       showNotif('📦 '+slot.emoji+' '+fishName(slot.name)+' '+t('сушёная готова — зайди на кухню!','dried is ready — check the kitchen!'));
-      save();
     }
-  }
-  var deadDried=[], liveDried=[];
-  for (var j=0;j<state.driedFish.length;j++) {
-    if (state.driedFish[j].dieAt<=now) deadDried.push(state.driedFish[j]);
-    else liveDried.push(state.driedFish[j]);
-  }
-  if (deadDried.length) {
-    state.driedFish=liveDried;
-    showNotif(t('📦 Истёк срок годности: ','📦 Expired: ')+deadDried.length+t(' пакетов выброшено!',' packs thrown out!'),true);
-    save();
   }
   if (currentTab==='kitchen') renderKitchen();
 }
 
 function checkSalting() {
-  var now=Date.now(), changed=false;
+  var now=Date.now();
   for (var i=0;i<state.salting.length;i++) {
-    if (now>=state.salting[i].endsAt && !state.salting[i].notified) {
-      state.salting[i].notified=true;
+    if (now>=state.salting[i].endsAt && kitchenNotifyOnce('salt_'+state.salting[i].bid)) {
       showNotif('🧂 '+state.salting[i].emoji+' '+fishName(state.salting[i].name)+' '+t('засолена — зайди на кухню!','salted — check the kitchen!'));
-      changed=true;
     }
   }
-  // 19.11: не нажал "Сушить" за 1.5ч после готовности — партия портится (кроме как при
-  // включённом Морозильнике — бустер ❄️, решение Саши 19.11).
-  var spoiledSalt=[], keptSalt=[];
-  for (var si=0;si<state.salting.length;si++) {
-    var ssl=state.salting[si];
-    if (!freezerOn() && now>=ssl.endsAt+PACK_WAIT_MS) spoiledSalt.push(ssl); else keptSalt.push(ssl);
-  }
-  if (spoiledSalt.length) {
-    state.salting=keptSalt; changed=true;
-    showNotif(t('🧂 Испортилось: ','🧂 Spoiled: ')+spoiledSalt.length+t(' партий засолки — не успел нажать "Сушить"!',' salted batches — didn\'t pack in time!'),true);
-  }
-  if (changed) { save(); }
   if (currentTab==='kitchen') renderKitchen();
 }
 function checkCutting() {
-  var now=Date.now(), changed=false;
-  // Проверяем разделку — готовые переводим в упаковку
+  var now=Date.now();
   for (var i=0;i<(state.cutting||[]).length;i++) {
     var slot=state.cutting[i];
-    if (now>=slot.endsAt && !slot.notified) {
-      slot.notified=true;
+    if (now>=slot.endsAt && kitchenNotifyOnce('cut_'+slot.bid)) {
       showNotif('🔪 '+slot.emoji+' '+fishName(slot.name)+' '+t('разделана — зайди на кухню!','cut — check the kitchen!'));
-      changed=true;
     }
   }
-  // 19.11: не нажал "Упаковать" за 1.5ч после готовности — партия портится (кроме как при
-  // включённом Морозильнике).
-  var spoiledCut=[], keptCut=[];
-  for (var ci=0;ci<(state.cutting||[]).length;ci++) {
-    var csl=state.cutting[ci];
-    if (!freezerOn() && now>=csl.endsAt+PACK_WAIT_MS) spoiledCut.push(csl); else keptCut.push(csl);
-  }
-  if (spoiledCut.length) {
-    state.cutting=keptCut; changed=true;
-    showNotif(t('🔪 Испортилось: ','🔪 Spoiled: ')+spoiledCut.length+t(' разделанных партий — не успел упаковать!',' cut batches — didn\'t pack in time!'),true);
-  }
-  // Проверяем упаковку — когда заканчивается, сразу запускаем таймер срока годности
   for (var j=0;j<(state.filets||[]).length;j++) {
     var fl=state.filets[j];
-    if (fl.packingEndsAt && now>=fl.packingEndsAt) {
-      if (!fl.dieAt) {
-        fl.dieAt = fl.packingEndsAt + filetLifeMs(); // 3 часа с момента окончания упаковки
-        changed=true;
-      }
-      if (!fl.packNotified) {
-        fl.packNotified=true;
-        showNotif('🍱 '+fl.emoji+' '+fishName(fl.name)+' '+t('филе готово — продай за 3 часа!','filet ready — sell within 3 hours!'));
-        changed=true;
-      }
+    if (fl.packingEndsAt && now>=fl.packingEndsAt && kitchenNotifyOnce('pack_'+fl.bid)) {
+      showNotif('🍱 '+fl.emoji+' '+fishName(fl.name)+' '+t('филе готово — продай за 3 часа!','filet ready — sell within 3 hours!'));
     }
-  }
-  // Проверяем истёкшее филе. ВАЖНО: раньше здесь стояло условие "!fl2.packingEndsAt &&" —
-  // но packingEndsAt снимается ТОЛЬКО вручную, кнопкой "Забрать" (см. collectFilet — она
-  // пересобирает объект уже без этого поля). Если игрок не успел нажать "Забрать" сразу,
-  // как упаковка закончилась (а таймер выше в этой же функции всё равно уже поставил ему
-  // dieAt и даже показывает обратный отсчёт "Истекает через..." в интерфейсе кухни), это
-  // старое условие никогда не давало филе реально протухнуть — оно бессрочно лежало на
-  // складе с истёкшим, но игнорируемым dieAt (баг, из-за которого филе "не портилось всю
-  // ночь"). Срок годности должен работать одинаково — забрал игрок или нет.
-  var liveFilets=[], deadFilets=[];
-  for (var k=0;k<(state.filets||[]).length;k++) {
-    var fl2=state.filets[k];
-    if (fl2.dieAt && now>=fl2.dieAt) deadFilets.push(fl2);
-    else liveFilets.push(fl2);
-  }
-  if (deadFilets.length) {
-    state.filets=liveFilets;
-    showNotif(t('🍱 Истёк срок годности: ','🍱 Expired: ')+deadFilets.length+t(' филе выброшено!',' filets thrown out!'), true);
-    changed=true;
-    save(); // раньше не сохранялось вообще — просроченное филе возвращалось после перезахода
-  }
-  var now=Date.now();
-  for (var i=0;i<state.drying.length;i++) {
-    var slot=state.drying[i];
-    if (now>=slot.endsAt && !slot.notified) {
-      slot.notified=true;
-      showNotif('📦 '+slot.emoji+' '+fishName(slot.name)+' '+t('сушёная готова — зайди на кухню!','dried is ready — check the kitchen!'));
-      save();
-    }
-  }
-  // Проверяем истёкшие пакеты на складе
-  var deadDried=[], liveDried=[];
-  for (var j=0;j<state.driedFish.length;j++) {
-    if (state.driedFish[j].dieAt<=now) deadDried.push(state.driedFish[j]);
-    else liveDried.push(state.driedFish[j]);
-  }
-  if (deadDried.length) {
-    state.driedFish=liveDried;
-    showNotif(t('📦 Истёк срок годности: ','📦 Expired: ')+deadDried.length+t(' пакетов выброшено!',' packs thrown out!'),true);
-    save();
   }
   if (currentTab==='kitchen') renderKitchen();
 }
@@ -7973,6 +7896,48 @@ function queueAction(action) {
     window._actionsFlushTimer = setTimeout(flushActions, 3000);
   }
 }
+function fishEmoji(name) {
+  for (var k=0;k<ALL_FISH.length;k++) if (ALL_FISH[k].name===name) return ALL_FISH[k].emoji;
+  return '🐟';
+}
+// 31.12/01.01: кухня (засолка/разделка/сушка/упаковка/готовый запас филе и сушёной) теперь
+// ведёт сервер — см. KITCHEN_* в bot.py. Каждый ответ /actions приносит актуальные партии,
+// здесь просто кладём их в те же поля state.*, что раньше заполнял сам клиент, — остальной
+// код (renderKitchen, продажа, подсчёт по видам) не заметил разницы.
+function applyKitchenFromServer(res) {
+  if (Array.isArray(res.kitchenSalting)) {
+    state.salting = res.kitchenSalting.map(function(b){ return {bid:b.id, name:b.name, emoji:fishEmoji(b.name), packets:b.packets, startedAt:b.startedAt, endsAt:b.endsAt}; });
+  }
+  if (Array.isArray(res.kitchenCutting)) {
+    state.cutting = res.kitchenCutting.map(function(b){ return {bid:b.id, name:b.name, emoji:fishEmoji(b.name), packets:b.packets, startedAt:b.startedAt, endsAt:b.endsAt}; });
+  }
+  if (Array.isArray(res.kitchenDrying)) {
+    state.drying = res.kitchenDrying.map(function(b){ return {bid:b.id, name:b.name, emoji:fishEmoji(b.name), packets:b.packets, startedAt:b.startedAt, endsAt:b.endsAt}; });
+  }
+  if (Array.isArray(res.kitchenPacking) || Array.isArray(res.filetStock)) {
+    var filets = (res.kitchenPacking||[]).map(function(b){ return {bid:b.id, name:b.name, emoji:fishEmoji(b.name), packets:b.packets, packingEndsAt:b.endsAt}; });
+    (res.filetStock||[]).forEach(function(b){ filets.push({name:b.name, emoji:fishEmoji(b.name), packets:b.packets, dieAt:b.dieAt}); });
+    state.filets = filets;
+  }
+  if (Array.isArray(res.driedStock)) {
+    var dried = [];
+    res.driedStock.forEach(function(b){
+      for (var i=0;i<(b.packets||0);i++) dried.push({name:b.name, emoji:fishEmoji(b.name), dieAt:b.dieAt});
+    });
+    state.driedFish = dried;
+  }
+  if (res.saltByLoc && typeof res.saltByLoc==='object') {
+    state.saltByLoc = res.saltByLoc;
+    if (state.currentLoc in state.saltByLoc) state.salt = state.saltByLoc[state.currentLoc]||0;
+  }
+  if (res.knifeByLoc && typeof res.knifeByLoc==='object') {
+    state.knifeByLoc = res.knifeByLoc;
+    if (state.currentLoc in state.knifeByLoc) state.knife = state.knifeByLoc[state.currentLoc]||0;
+  }
+  if (res.kitchenSpoiled > 0) {
+    showNotif(t('🍂 Испортилось партий на кухне: ','🍂 Kitchen batches spoiled: ')+res.kitchenSpoiled+t(' — не успел нажать "Сушить"/"Упаковать" вовремя!',' — didn\'t act in time!'), true);
+  }
+}
 function applyActionsResult(res, sentAt, batch) {
   state.coins = res.coins;
   state.caught = res.caught;
@@ -8080,6 +8045,7 @@ function applyActionsResult(res, sentAt, batch) {
       state.liveFish.splice(0, state.liveFish.length - authoritative);
     }
   }
+  applyKitchenFromServer(res);
   syncUpgradesToLoc(); calcStats(); updateUI();
   var raw = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
   raw.coins = state.coins; raw.caught = state.caught; raw.totalEarned = state.totalEarned; raw.upgLevels = state.upgLevels; raw.energy = state.energy;
